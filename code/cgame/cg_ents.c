@@ -855,16 +855,11 @@ static int CG_GrenadeOwnColor(void) {
     return 0x007000FF;
 }
 
-static qboolean CG_GrenadeForcedColor(const entityState_t* es, int* packed) {
-    int viewer, owner;
+static qboolean CG_GrenadeForcedColor(int owner, int* packed) {
+    int viewer;
     qboolean teammate;
 
     viewer = cg.predictedPlayerState.clientNum;
-    owner = es->clientNum;
-    if (owner < 0 || owner >= MAX_CLIENTS) {
-        return qfalse;
-    }
-
     teammate = CG_ShouldForceTeamSkin(cgs.clientinfo[viewer].team, cgs.clientinfo[owner].team);
     if ((cgs.gametype < GT_TEAM && viewer == owner) || teammate) {
         if (cg_forceTeamWeaponColor.integer == 1 && viewer != owner) {
@@ -885,10 +880,16 @@ static void CG_GrenadeColor(const entityState_t* es, byte* color) {
     qboolean forced;
     const clientInfo_t* ci;
 
+#ifdef CGAME_Q3A
+    // Stock Q3A does not transmit a grenade owner.
+    owner = !cgs.q3aClanArena && (cgs.q3aPhysics.osp || cgs.q3aPhysics.q3msk)
+                ? es->otherEntityNum : -1;
+#else
     owner = es->clientNum;
+#endif
     ci = (owner >= 0 && owner < MAX_CLIENTS) ? &cgs.clientinfo[owner] : NULL;
 
-    forced = CG_GrenadeForcedColor(es, &packed);
+    forced = ci && ci->infoValid && CG_GrenadeForcedColor(owner, &packed);
     if (cg_grenadeOwnerColor.integer && ci && ci->infoValid && (!forced || cg_grenadeOwnerColor.integer == 2)) {
         color[0] = ci->c1RGBA[0];
         color[1] = ci->c1RGBA[1];

@@ -1396,6 +1396,7 @@ typedef struct {
 #ifdef CGAME_Q3A
     int q3aPmoveMsec;
     qboolean q3aFreeze;
+    qboolean q3aClanArena;
     q3aPhysics_t q3aPhysics;
     qboolean q3aSynchronousClients;
 #endif
