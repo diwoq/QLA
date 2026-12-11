@@ -3,12 +3,13 @@ name: Build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
       windows_only:
-        description: 'Only the Windows x64 build, without publishing: no Linux, no macOS, no ARM64'
+        description: Build only Windows x64
         type: boolean
         default: false
 
@@ -16,13 +17,11 @@ permissions:
   contents: read
 
 jobs:
+
   linux:
     name: Linux ${{ matrix.arch }}
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
     runs-on: ${{ matrix.runner }}
-    environment:
-      name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:') && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
-      deployment: false
     strategy:
       fail-fast: false
       matrix:
@@ -38,18 +37,6 @@ jobs:
       with:
         persist-credentials: false
         submodules: recursive
-    - name: Official build key
-      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:'))
-      shell: bash
-      env:
-        OFFICIAL_MASTER: ${{ secrets.IOQL_OFFICIAL_MASTER }}
-      run: |
-        if [ -n "$OFFICIAL_MASTER" ]; then
-          VERSION=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
-          KEY=$(printf '%s' "$VERSION" | openssl dgst -sha256 -hmac "$OFFICIAL_MASTER" -r | cut -d' ' -f1)
-          echo "::add-mask::$KEY"
-          printf '#define IOQL_BUILD_KEY "%s"\n' "$KEY" > code/qcommon/official_key.h
-        fi
     - name: Install Dependencies
       run: |
         sudo apt-get update
@@ -82,57 +69,50 @@ jobs:
       run: |
         export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/sdl3-local/lib/pkgconfig"
         make release -j$(nproc)
-    - name: Stage build outputs
+    - name: Package Linux archive
       run: |
-        mkdir -p staging/libs staging/engine
-        cp build/release-linux-$BIN_ARCH/baseq3/cgame$BIN_ARCH.so  staging/libs/
-        cp build/release-linux-$BIN_ARCH/baseq3/qagame$BIN_ARCH.so staging/libs/
-        cp build/release-linux-$BIN_ARCH/baseq3/ui$BIN_ARCH.so     staging/libs/
-        cp -L "$GITHUB_WORKSPACE/sdl3-local/lib/libSDL3.so.0" build/release-linux-$BIN_ARCH/
-        tar -C build/release-linux-$BIN_ARCH -cf staging/engine/linux-$BIN_ARCH.tar \
-          ioquakelive.$BIN_ARCH ioquakelive-vulkan.$BIN_ARCH opengl2$BIN_ARCH.so opengl1$BIN_ARCH.so vulkan$BIN_ARCH.so libSDL3.so.0
+        output="build/release-linux-$BIN_ARCH"
+        for module in cgame cgame_q3a qagame ui; do
+          unzip -t "$output/baseq3/iobin.pk3" "$module$BIN_ARCH.so"
+        done
+        cp -L sdl3-local/lib/libSDL3.so.0 "$output/"
+        cp COPYING.txt "$output/"
+        tar -C "$output" -czf "QLA-linux-$BIN_ARCH.tar.gz" \
+          "ioquakelive.$BIN_ARCH" "ioquakelive-vulkan.$BIN_ARCH" \
+          "opengl1$BIN_ARCH.so" "opengl2$BIN_ARCH.so" "vulkan$BIN_ARCH.so" \
+          libSDL3.so.0 COPYING.txt baseq3/iobin.pk3 baseq3/pak01.pk3
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: libs-linux-${{ matrix.arch }}
-        path: staging/libs/
-        retention-days: 2
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: engine-linux-${{ matrix.arch }}
-        path: staging/engine/
-        retention-days: 2
+        name: qla-linux-${{ matrix.arch }}
+        path: QLA-linux-${{ matrix.arch }}.tar.gz
+        if-no-files-found: error
 
-  macos-compile:
-    name: macOS (compile + sign dylibs)
-    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:'))
-    runs-on: macos-15
-    environment:
-      name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:') && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
-      deployment: false
+  macos:
+    name: macOS ${{ matrix.arch }}
+    if: github.event_name != 'workflow_dispatch' || !inputs.windows_only
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - runner: macos-15
+          arch: arm64
+        - runner: macos-15-intel
+          arch: x86_64
+    env:
+      BIN_ARCH: ${{ matrix.arch }}
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         persist-credentials: false
         submodules: recursive
-    - name: Official build key
-      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:'))
-      shell: bash
-      env:
-        OFFICIAL_MASTER: ${{ secrets.IOQL_OFFICIAL_MASTER }}
-      run: |
-        if [ -n "$OFFICIAL_MASTER" ]; then
-          VERSION=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
-          KEY=$(printf '%s' "$VERSION" | openssl dgst -sha256 -hmac "$OFFICIAL_MASTER" -r | cut -d' ' -f1)
-          echo "::add-mask::$KEY"
-          printf '#define IOQL_BUILD_KEY "%s"\n' "$KEY" > code/qcommon/official_key.h
-        fi
     - name: Install Dependencies
       run: brew install freetype libogg libvorbis
     - name: Build SDL3 from submodule
       run: |
         cmake -S code/SDL3 -B build/SDL3 \
           -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_OSX_ARCHITECTURES=arm64 \
+          -DCMAKE_OSX_ARCHITECTURES=$BIN_ARCH \
           -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
           -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/sdl3-local" \
           -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF
@@ -148,297 +128,47 @@ jobs:
       id: ffmpeg-cache
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
-        path: code/libs/ffmpeg/darwin-arm64
-        key: ffmpeg-darwin-arm64-${{ steps.ffmpeg.outputs.sha }}-${{ hashFiles('code/tools/build-ffmpeg.sh') }}
+        path: code/libs/ffmpeg/darwin-${{ matrix.arch }}
+        key: ffmpeg-darwin-${{ matrix.arch }}-${{ steps.ffmpeg.outputs.sha }}-${{ hashFiles('code/tools/build-ffmpeg.sh') }}
     - name: Build FFmpeg
       if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-      run: JOBS=$(sysctl -n hw.logicalcpu) sh code/tools/build-ffmpeg.sh code/libs/ffmpeg/darwin-arm64 --extra-cflags=-mmacosx-version-min=11.0 --extra-ldflags=-mmacosx-version-min=11.0
+      run: JOBS=$(sysctl -n hw.logicalcpu) sh code/tools/build-ffmpeg.sh code/libs/ffmpeg/darwin-${{ matrix.arch }} --extra-cflags=-mmacosx-version-min=11.0 --extra-ldflags=-mmacosx-version-min=11.0
     - name: Compile
       run: |
         export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/sdl3-local/lib/pkgconfig"
-        make release USE_LOCAL_HEADERS=0 ARCH=arm64 -j$(sysctl -n hw.logicalcpu)
-    - name: Import signing certificate
-      env:
-        CERT_B64: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-        CERT_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
-        KC_PWD:   ${{ secrets.MACOS_KEYCHAIN_PWD }}
-      if: env.CERT_B64 != ''
-      run: |
-        set -euo pipefail
-        echo "$CERT_B64" | base64 -d > cert.p12
-        security create-keychain -p "$KC_PWD" build.keychain
-        security default-keychain -s build.keychain
-        security list-keychains -d user -s build.keychain login.keychain
-        security unlock-keychain -p "$KC_PWD" build.keychain
-        security set-keychain-settings -lut 21600 build.keychain
-        security import cert.p12 -k build.keychain -P "$CERT_PWD" \
-          -T /usr/bin/codesign
-        security set-key-partition-list -S apple-tool:,apple:,codesign: \
-          -s -k "$KC_PWD" build.keychain >/dev/null
-        rm cert.p12
-        IDENTITIES="$(security find-identity -v -p codesigning)"
-        echo "Available codesigning identities:"
-        echo "$IDENTITIES"
-        IDENTITY="$(echo "$IDENTITIES" \
-          | sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' \
-          | head -1)"
-        if [ -z "$IDENTITY" ]; then
-          echo "ERROR: no Developer ID Application identity found in keychain search list" >&2
-          exit 1
-        fi
-        echo "IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
-
-    - name: Sign game dylibs
-      env:
-        CERT_B64: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-      if: env.CERT_B64 != ''
-      run: |
-        set -euo pipefail
-        for dylib in build/release-darwin-arm64/baseq3/cgamearm64.dylib \
-                     build/release-darwin-arm64/baseq3/qagamearm64.dylib \
-                     build/release-darwin-arm64/baseq3/uiarm64.dylib; do
-          codesign --force --options runtime --timestamp \
-            --sign "$IDENTITY" "$dylib"
-          codesign --verify --strict --verbose=2 "$dylib"
-        done
-
-    - name: Stage build outputs
-      run: |
-        mkdir -p staging/libs staging/engine-raw
-        cp build/release-darwin-arm64/baseq3/cgamearm64.dylib  staging/libs/
-        cp build/release-darwin-arm64/baseq3/qagamearm64.dylib staging/libs/
-        cp build/release-darwin-arm64/baseq3/uiarm64.dylib     staging/libs/
-        cp "$GITHUB_WORKSPACE/sdl3-local/lib/libSDL3.0.dylib" build/release-darwin-arm64/
-        tar -C build/release-darwin-arm64 -cf staging/engine-raw/raw-macos-engine.tar \
-          ioquakelive.arm64 opengl2arm64.dylib opengl1arm64.dylib vulkanarm64.dylib libSDL3.0.dylib
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: libs-macos-arm64
-        path: staging/libs/
-        retention-days: 2
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: raw-macos-engine
-        path: staging/engine-raw/
-        retention-days: 2
-
-  macos-bundle:
-    name: macOS (bundle + notarise)
-    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:'))
-    needs: [linux, windows, macos-compile]
-    runs-on: macos-15
-    steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        persist-credentials: false
-    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-      with:
-        python-version: '3.x'
-    - name: Install Dependencies
-      run: brew install freetype libogg libvorbis
-    - name: Download game library artifacts
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        pattern: libs-*
-        path: iobin-stage
-        merge-multiple: true
-    - name: Build universal iobin.pk3
-      run: |
-        mkdir -p shared/baseq3
-        python3 code/tools/make_deterministic_pk3.py \
-          --input iobin-stage \
-          --output shared/baseq3/iobin.pk3
-        shasum -a 256 shared/baseq3/iobin.pk3
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: iobin-pk3
-        path: shared/baseq3/iobin.pk3
-        retention-days: 2
-    - name: Build deterministic pak01.pk3
-      run: |
-        python3 code/tools/make_deterministic_pk3.py \
-          --input content/pak01 \
-          --output shared/baseq3/pak01.pk3
-        shasum -a 256 shared/baseq3/pak01.pk3
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: pak01-pk3
-        path: shared/baseq3/pak01.pk3
-        retention-days: 2
-    - name: Download raw macOS engine binaries
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: raw-macos-engine
-        path: raw-macos-engine
-    - name: Unpack raw engine binaries into build tree
-      run: |
-        mkdir -p build/release-darwin-arm64/baseq3
-        tar -xf raw-macos-engine/raw-macos-engine.tar -C build/release-darwin-arm64
-        cp shared/baseq3/pak01.pk3 build/release-darwin-arm64/baseq3/pak01.pk3
-        ls -l build/release-darwin-arm64/
-    - name: Fetch MoltenVK
+        make release USE_LOCAL_HEADERS=0 MACOSX_VERSION_MIN=11.0 ARCH="$BIN_ARCH" -j$(sysctl -n hw.logicalcpu)
+    - name: Package macOS app
       env:
         MOLTENVK_VERSION: v1.4.2
-        MOLTENVK_SHA256: f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e
       run: |
-        set -euo pipefail
-        curl -fsSL -o MoltenVK-macos.tar \
+        output="build/release-darwin-$BIN_ARCH"
+        for module in cgame cgame_q3a qagame ui; do
+          unzip -t "$output/baseq3/iobin.pk3" "$module$BIN_ARCH.dylib"
+        done
+        cp -L sdl3-local/lib/libSDL3.0.dylib "$output/"
+        curl -fsSL --retry 3 -o MoltenVK-macos.tar \
           "https://github.com/KhronosGroup/MoltenVK/releases/download/${MOLTENVK_VERSION}/MoltenVK-macos.tar"
-        echo "${MOLTENVK_SHA256}  MoltenVK-macos.tar" | shasum -a 256 -c -
-        tar -xf MoltenVK-macos.tar \
-          MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib MoltenVK/LICENSE
-        cp MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib build/release-darwin-arm64/
-        cp MoltenVK/LICENSE build/release-darwin-arm64/MoltenVK-LICENSE.txt
-    - name: Import signing certificate
-      env:
-        CERT_B64: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-        CERT_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
-        KC_PWD:   ${{ secrets.MACOS_KEYCHAIN_PWD }}
-      if: env.CERT_B64 != ''
-      run: |
-        set -euo pipefail
-        echo "$CERT_B64" | base64 -d > cert.p12
-        security create-keychain -p "$KC_PWD" build.keychain
-        security default-keychain -s build.keychain
-        security list-keychains -d user -s build.keychain login.keychain
-        security unlock-keychain -p "$KC_PWD" build.keychain
-        security set-keychain-settings -lut 21600 build.keychain
-        security import cert.p12 -k build.keychain -P "$CERT_PWD" \
-          -T /usr/bin/codesign
-        security set-key-partition-list -S apple-tool:,apple:,codesign: \
-          -s -k "$KC_PWD" build.keychain >/dev/null
-        rm cert.p12
-        IDENTITIES="$(security find-identity -v -p codesigning)"
-        echo "Available codesigning identities:"
-        echo "$IDENTITIES"
-        IDENTITY="$(echo "$IDENTITIES" \
-          | sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' \
-          | head -1)"
-        if [ -z "$IDENTITY" ]; then
-          echo "ERROR: no Developer ID Application identity found in keychain search list" >&2
-          exit 1
-        fi
-        echo "IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
-
-    - name: Create App Bundle
-      env:
-        PREBUILT_IOBIN_PK3: ${{ github.workspace }}/shared/baseq3/iobin.pk3
-      run: |
-        chmod +x make-macosx-app.sh
-        ./make-macosx-app.sh release arm64
-
-    - name: Verify bundled pk3s
-      run: |
-        set -euo pipefail
-        APP=build/release-darwin-arm64/ioquakelive.app
-        BASE="$APP/Contents/Resources/baseq3"
-        echo "Listing $BASE:"
-        ls -la "$BASE" || { echo "ERROR: $BASE does not exist" >&2; exit 1; }
-        missing=0
-        for pk3 in iobin.pk3 pak01.pk3; do
-          if [ ! -f "$BASE/$pk3" ]; then
-            echo "ERROR: $BASE/$pk3 is missing from the .app bundle" >&2
-            missing=1
-          fi
-        done
-        [ "$missing" -eq 0 ] || exit 1
-        shasum -a 256 "$BASE/iobin.pk3" "$BASE/pak01.pk3"
-        echo "Listing $APP/Contents/Frameworks:"
-        ls -la "$APP/Contents/Frameworks"
-
-    - name: Codesign app bundle
-      env:
-        CERT_B64: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-      if: env.CERT_B64 != ''
-      run: |
-        set -euo pipefail
-        echo "Signing with: $IDENTITY"
-
-        APP=build/release-darwin-arm64/ioquakelive.app
-
-        find "$APP" -type f \( -name "*.dylib" -o -name "*.so" \) -print0 \
-          | while IFS= read -r -d '' lib; do
-              codesign --force --options runtime --timestamp \
-                --sign "$IDENTITY" "$lib"
-            done
-
-        find "$APP/Contents/MacOS" -type f -print0 \
-          | while IFS= read -r -d '' bin; do
-              if file "$bin" | grep -q 'Mach-O'; then
-                codesign --force --options runtime --timestamp \
-                  --sign "$IDENTITY" "$bin"
-              fi
-            done
-
-        codesign --force --options runtime --timestamp \
-          --sign "$IDENTITY" "$APP"
-        codesign --verify --strict --verbose=2 "$APP"
-
-    - name: Notarise and staple
-      env:
-        CERT_B64:   ${{ secrets.MACOS_CERTIFICATE_P12 }}
-        KEY_ID:     ${{ secrets.MACOS_NOTARY_KEY_ID }}
-        KEY_ISSUER: ${{ secrets.MACOS_NOTARY_KEY_ISSUER }}
-        KEY_P8:     ${{ secrets.MACOS_NOTARY_KEY_P8 }}
-      if: env.CERT_B64 != ''
-      run: |
-        set -euo pipefail
-        echo "$KEY_P8" | base64 -d > AuthKey.p8
-        APP=build/release-darwin-arm64/ioquakelive.app
-        ditto -c -k --keepParent "$APP" ioquakelive-notarise.zip
-
-        SUBMIT_OUT="$(xcrun notarytool submit ioquakelive-notarise.zip \
-          --key AuthKey.p8 --key-id "$KEY_ID" --issuer "$KEY_ISSUER" \
-          --wait 2>&1 | tee /dev/stderr)"
-        SUBMIT_ID="$(echo "$SUBMIT_OUT" | awk '/^  id:/ {print $2; exit}')"
-        STATUS="$(echo "$SUBMIT_OUT" | awk '/^  status:/ {print $2; exit}')"
-        echo "submission id: $SUBMIT_ID"
-        echo "status:        $STATUS"
-
-        if [ -n "$SUBMIT_ID" ]; then
-          echo "----- notarisation log -----"
-          xcrun notarytool log "$SUBMIT_ID" \
-            --key AuthKey.p8 --key-id "$KEY_ID" --issuer "$KEY_ISSUER" || true
-          echo "----- end notarisation log -----"
-        fi
-
-        rm -f AuthKey.p8 ioquakelive-notarise.zip
-
-        if [ "$STATUS" != "Accepted" ]; then
-          echo "ERROR: notarisation status was '$STATUS', expected 'Accepted'" >&2
-          exit 1
-        fi
-
-        xcrun stapler staple "$APP"
-        xcrun stapler validate "$APP"
-
-    - name: Stage final app bundle
-      run: |
-        set -euo pipefail
-        mkdir -p staging/engine
-        tar -C build/release-darwin-arm64 -cf staging/engine/ioquakelive.app.tar ioquakelive.app
-        BASE="ioquakelive.app/Contents/Resources/baseq3"
-        for pk3 in iobin.pk3 pak01.pk3; do
-          if ! tar -tf staging/engine/ioquakelive.app.tar "$BASE/$pk3" >/dev/null 2>&1; then
-            echo "ERROR: $BASE/$pk3 missing from staged ioquakelive.app.tar" >&2
-            exit 1
-          fi
-        done
-        tar -xOf staging/engine/ioquakelive.app.tar "$BASE/iobin.pk3" | shasum -a 256
-        tar -xOf staging/engine/ioquakelive.app.tar "$BASE/pak01.pk3" | shasum -a 256
+        mkdir MoltenVK
+        tar -xf MoltenVK-macos.tar -C MoltenVK
+        cp MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib "$output/"
+        cp MoltenVK/LICENSE "$output/MoltenVK-LICENSE.txt"
+        PREBUILT_IOBIN_PK3="$output/baseq3/iobin.pk3" ./make-macosx-app.sh release "$BIN_ARCH"
+        mv "$output/ioquakelive.app" "$output/QLA.app"
+        app="$output/QLA.app"
+        cp COPYING.txt "$app/Contents/Resources/"
+        test -f "$app/Contents/Resources/baseq3/pak01.pk3"
+        codesign --force --deep --sign - "$app"
+        codesign --verify --deep --strict "$app"
+        ditto -c -k --keepParent "$app" "QLA-macos-$BIN_ARCH.zip"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: engine-macos-arm64
-        path: staging/engine/
-        retention-days: 2
+        name: qla-macos-${{ matrix.arch }}
+        path: QLA-macos-${{ matrix.arch }}.zip
+        if-no-files-found: error
 
   windows:
     name: Windows ${{ matrix.platform }}
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:'))
     runs-on: windows-2025-vs2026
-    environment:
-      name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:') && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
-      deployment: false
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -449,19 +179,6 @@ jobs:
       with:
         persist-credentials: false
         submodules: recursive
-
-    - name: Official build key
-      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:'))
-      shell: bash
-      env:
-        OFFICIAL_MASTER: ${{ secrets.IOQL_OFFICIAL_MASTER }}
-      run: |
-        if [ -n "$OFFICIAL_MASTER" ]; then
-          VERSION=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
-          KEY=$(printf '%s' "$VERSION" | openssl dgst -sha256 -hmac "$OFFICIAL_MASTER" -r | cut -d' ' -f1)
-          echo "::add-mask::$KEY"
-          printf '#define IOQL_BUILD_KEY "%s"\n' "$KEY" > code/qcommon/official_key.h
-        fi
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce
@@ -507,300 +224,78 @@ jobs:
       env:
         NASM: C:\Program Files\NASM\nasm.exe
       run: msbuild misc/msvc/ioquakelive.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:PlatformToolset=v145 /m
-
-    - name: Stage build outputs
+    - name: Package Windows archive
       shell: pwsh
-      run: |
-        New-Item -ItemType Directory -Force -Path staging/libs   | Out-Null
-        New-Item -ItemType Directory -Force -Path staging/engine | Out-Null
-        Copy-Item build/Release/${{ matrix.dir }}/baseq3/cgame${{ matrix.arch }}.dll  staging/libs/
-        Copy-Item build/Release/${{ matrix.dir }}/baseq3/qagame${{ matrix.arch }}.dll staging/libs/
-        Copy-Item build/Release/${{ matrix.dir }}/baseq3/ui${{ matrix.arch }}.dll     staging/libs/
-        Copy-Item build/Release/${{ matrix.dir }}/*.exe staging/engine/
-        Copy-Item build/Release/${{ matrix.dir }}/*.dll staging/engine/
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: libs-windows-${{ matrix.dir }}
-        path: staging/libs/
-        retention-days: 2
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: engine-windows-${{ matrix.dir }}
-        path: staging/engine/
-        retention-days: 2
-
-  package:
-    name: Package release artifacts
-    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:'))
-    needs: [linux, macos-bundle, windows]
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        persist-credentials: false
-        fetch-depth: 0
-    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-      with:
-        python-version: '3.x'
-    - name: Download engine artifacts
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        pattern: engine-*
-        path: engines
-    - name: Unpack tarred engine artifacts
-      run: |
-        for tar in engines/engine-linux-x86_64/linux-x86_64.tar \
-                   engines/engine-linux-arm64/linux-arm64.tar \
-                   engines/engine-macos-arm64/ioquakelive.app.tar; do
-          if [ -f "$tar" ]; then
-            tar -xf "$tar" -C "$(dirname "$tar")"
-            rm "$tar"
-          fi
-        done
-        ls -l engines/engine-linux-x86_64/ioquakelive.x86_64
-        ls -l engines/engine-linux-arm64/ioquakelive.arm64
-        ls -l engines/engine-macos-arm64/ioquakelive.app/Contents/MacOS/
-    - name: Download universal iobin.pk3
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: iobin-pk3
-        path: shared/baseq3/
-    - name: Download deterministic pak01.pk3
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: pak01-pk3
-        path: shared/baseq3/
-    - name: Verify shared artifact hashes
-      run: sha256sum shared/baseq3/iobin.pk3 shared/baseq3/pak01.pk3
-    - name: Place the launcher
       env:
-        MSG: ${{ github.event.head_commit.message }}
+        BUILD_DIR: build/Release/${{ matrix.dir }}
+        BIN_ARCH: ${{ matrix.arch }}
       run: |
-        VERSION=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
-        CHANNEL=preview
-        case "$MSG" in
-          release:*) CHANNEL=latest ;;
-        esac
-        python code/tools/place_launcher.py \
-          --engines engines \
-          --output release \
-          --version "$VERSION" \
-          --channel "$CHANNEL"
-    - name: Build per-platform release zips
-      run: |
-        VERSION=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
-        python code/tools/build_release_zips.py \
-          --shared shared \
-          --engines engines \
-          --output files \
-          --version "$VERSION"
-        (cd files && for f in *.zip; do echo "$f $(stat -c%s "$f") $(sha256sum "$f" | cut -d' ' -f1)"; done > files.txt)
-        case "$VERSION" in
-          3.0.0|3.0.0-*|3.0.1) cp files/*.zip release/ ;;
-        esac
-        ls -la release/ files/
-        cat files/files.txt
-        sha256sum release/*
+        New-Item -ItemType Directory -Path staging/baseq3 | Out-Null
+        $pak = Join-Path $env:BUILD_DIR 'baseq3/iobin.pk3'
+        $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $pak))
+        try {
+          foreach ($module in 'cgame', 'cgame_q3a', 'qagame', 'ui') {
+            $entry = "$module$env:BIN_ARCH.dll"
+            if (!$archive.GetEntry($entry)) { throw "$entry is missing from $pak" }
+          }
+        } finally {
+          $archive.Dispose()
+        }
+        foreach ($binary in "ioquakelive.$env:BIN_ARCH.exe", "ioquakelive-vulkan.$env:BIN_ARCH.exe",
+                            "opengl1$env:BIN_ARCH.dll", "opengl2$env:BIN_ARCH.dll",
+                            "vulkan$env:BIN_ARCH.dll", 'SDL3.dll') {
+          Get-Item -LiteralPath (Join-Path $env:BUILD_DIR $binary) | Out-Null
+        }
+        Copy-Item "$env:BUILD_DIR/*.exe", "$env:BUILD_DIR/*.dll", COPYING.txt staging/
+        Copy-Item $pak, "$env:BUILD_DIR/baseq3/pak01.pk3" staging/baseq3/
+        Compress-Archive -Path staging/* -DestinationPath "QLA-windows-$env:BIN_ARCH.zip"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: release-zips
-        path: release/
-        retention-days: 2
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: game-files
-        path: files/
-        retention-days: 2
-
-  package-windows:
-    name: Package the Windows pre-release
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_only }}
-    needs: [windows]
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        persist-credentials: false
-    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
-      with:
-        python-version: '3.x'
-    - name: Download game library artifacts
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        pattern: libs-windows-*
-        path: iobin-stage
-        merge-multiple: true
-    - name: Build iobin.pk3
-      run: |
-        mkdir -p shared/baseq3
-        python3 code/tools/make_deterministic_pk3.py \
-          --input iobin-stage \
-          --output shared/baseq3/iobin.pk3
-    - name: Build deterministic pak01.pk3
-      run: |
-        python3 code/tools/make_deterministic_pk3.py \
-          --input content/pak01 \
-          --output shared/baseq3/pak01.pk3
-    - name: Download engine artifacts
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        pattern: engine-windows-*
-        path: engines
-    - name: Build the release zips
-      run: |
-        python code/tools/build_release_zips.py \
-          --shared shared \
-          --engines engines \
-          --output build
-        ls -la build/
-        sha256sum build/*.zip
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: release-zips
-        path: build/*.zip
-        retention-days: 2
-
-  prerelease:
-    name: Create Pre-release
-    needs: [package]
-    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:')
-    runs-on: ubuntu-latest
-    environment:
-      name: preview
-      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ steps.version.outputs.tag }}
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-    - name: Extract version from commit message
-      id: version
-      env:
-        MSG: ${{ github.event.head_commit.message }}
-      run: |
-        VERSION=$(echo "$MSG" | head -1 | sed 's/^prerelease: *//')
-        CODE=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
-        if [ "$CODE" != "$VERSION" ]; then
-          echo "::error::prerelease: ${VERSION}, but PRODUCT_VERSION in code/qcommon/q_shared.h is ${CODE}"
-          exit 1
-        fi
-        echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-        echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: game-files
-        path: game-files
-    - name: Upload the game files
-      env:
-        AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        AWS_DEFAULT_REGION: auto
-        AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-        AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-        VERSION: ${{ steps.version.outputs.version }}
-      run: |
-        if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$R2_ENDPOINT" ]; then
-          echo "::error::the R2 secrets are missing"
-          exit 1
-        fi
-        aws s3 cp game-files/ "s3://ioquakelive/v${VERSION}/" --recursive --endpoint-url "$R2_ENDPOINT" --only-show-errors
-        aws s3 sync content/videos/ "s3://ioquakelive/videos/" --endpoint-url "$R2_ENDPOINT" --only-show-errors
-    - name: Create tag
-      env:
-        TAG: ${{ steps.version.outputs.tag }}
-      run: |
-        git tag "$TAG"
-        git push origin "$TAG"
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: release-zips
-        path: artifacts
-    - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
-      with:
-        subject-path: 'artifacts/*'
-    - name: Create Pre-release
-      uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
-      with:
-        tag_name: ${{ steps.version.outputs.tag }}
-        name: ${{ steps.version.outputs.version }} (experimental)
-        files: artifacts/*
-        prerelease: true
+        name: qla-windows-${{ matrix.arch }}
+        path: QLA-windows-${{ matrix.arch }}.zip
+        if-no-files-found: error
 
   release:
-    name: Create Release
-    needs: [package]
-    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')
-    runs-on: ubuntu-latest
-    environment:
-      name: production
-      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ steps.version.outputs.tag }}
+    name: Draft GitHub release
+    if: github.ref_type == 'tag'
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
-      id-token: write
-      attestations: write
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-    - name: Extract version from commit message
-      id: version
-      env:
-        MSG: ${{ github.event.head_commit.message }}
-      run: |
-        VERSION=$(echo "$MSG" | head -1 | sed 's/^release: *//')
-        CODE=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
-        if [ "$CODE" != "$VERSION" ]; then
-          echo "::error::release: ${VERSION}, but PRODUCT_VERSION in code/qcommon/q_shared.h is ${CODE}"
-          exit 1
-        fi
-        echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-        echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+      with:
+        persist-credentials: false
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
-        name: game-files
-        path: game-files
-    - name: Upload the game files
+        pattern: qla-*
+        path: release
+        merge-multiple: true
+    - name: Create draft with all platform archives
       env:
-        AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        AWS_DEFAULT_REGION: auto
-        AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-        AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-        VERSION: ${{ steps.version.outputs.version }}
+        GH_TOKEN: ${{ github.token }}
       run: |
-        if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$R2_ENDPOINT" ]; then
-          echo "::error::the R2 secrets are missing"
+        version=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
+        if [[ -z "$version" || "$GITHUB_REF_NAME" != "v$version" ]]; then
+          echo "::error::Release tag must match PRODUCT_VERSION (v$version)"
           exit 1
         fi
-        aws s3 cp game-files/ "s3://ioquakelive/v${VERSION}/" --recursive --endpoint-url "$R2_ENDPOINT" --only-show-errors
-        aws s3 sync content/videos/ "s3://ioquakelive/videos/" --endpoint-url "$R2_ENDPOINT" --only-show-errors
-    - name: Create tag
-      env:
-        TAG: ${{ steps.version.outputs.tag }}
-      run: |
-        git tag "$TAG"
-        git push origin "$TAG"
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: release-zips
-        path: artifacts
-    - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
-      with:
-        subject-path: 'artifacts/*'
-    - name: Create Release
-      uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
-      with:
-        tag_name: ${{ steps.version.outputs.tag }}
-        name: ${{ steps.version.outputs.version }}
-        files: artifacts/*
-        generate_release_notes: true
-
-  mirror:
-    name: Mirror the release data
-    needs: [prerelease, release]
-    if: always() && (needs.prerelease.result == 'success' || needs.release.result == 'success')
-    permissions:
-      contents: read
-    uses: ./.github/workflows/mirror.yml
-    secrets: inherit
+        cd release
+        for arch in x86_64 arm64; do
+          test -s "QLA-linux-$arch.tar.gz"
+          test -s "QLA-macos-$arch.zip"
+          test -s "QLA-windows-$arch.zip"
+        done
+        sha256sum QLA-* > SHA256SUMS.txt
+        flags=()
+        if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
+        if gh release view "$GITHUB_REF_NAME" --json isDraft > "$RUNNER_TEMP/qla-release.json"; then
+          if [[ $(jq -r .isDraft "$RUNNER_TEMP/qla-release.json") != true ]]; then
+            echo "::error::Release $GITHUB_REF_NAME is already published"
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber QLA-* SHA256SUMS.txt
+        else
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
+            --title "QLA $version" "${flags[@]}" QLA-* SHA256SUMS.txt
+        fi

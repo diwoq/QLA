@@ -198,11 +198,11 @@ cat > "${CONTENTS}/Info.plist" << PLIST
     <key>CFBundleIconFile</key>
     <string>${ICNS_NAME}</string>
     <key>CFBundleIdentifier</key>
-    <string>com.tjone270.${PRODUCT_NAME}</string>
+    <string>io.github.diwoq.qla</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Quake Live</string>
+    <string>QLA</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
