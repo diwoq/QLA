@@ -679,6 +679,9 @@ typedef struct {
 
     int crosshairClientNum;
     int crosshairClientTime;
+#ifdef CGAME_Q3A
+    qboolean crosshairFrozenBody;
+#endif
 
     int powerupActive;
     int powerupTime;
@@ -2040,6 +2043,9 @@ qboolean CG_OtherTeamHasFlag(void);
 qhandle_t CG_StatusHandle(int task);
 
 void CG_Player(centity_t* cent);
+#ifdef CGAME_Q3A
+int CG_Q3AFrozenBodyOwner(const entityState_t* state);
+#endif
 void CG_ResetPlayerEntity(centity_t* cent);
 int CG_ClientPowerups(int clientNum);
 void CG_AddRefEntityWithPowerups(refEntity_t* ent, entityState_t* state, int team);

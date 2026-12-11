@@ -1881,8 +1881,13 @@ static void CG_RegisterGraphics(void) {
         cgs.media.duelPlateTied[1] = trap_R_RegisterShader("ui/assets/score/2nd_plyr_tied.tga");
         cgs.media.duelPlateTrails[1] = trap_R_RegisterShader("ui/assets/score/2nd_plyr_trails.tga");
     }
+#ifdef CGAME_Q3A
+    cgs.media.thawIconShader = trap_R_RegisterShader("icons/thaw");
+#endif
     if (cgs.gametype >= GT_FREEZE) {
+#ifndef CGAME_Q3A
         cgs.media.thawIconShader = trap_R_RegisterShader("icons/thaw");
+#endif
         cgs.media.iceWhiteModel = trap_R_RegisterModel("models/gibs/brain.md3");
         cgs.media.iceBlueModel = trap_R_RegisterModel("models/gibs/abdomen.md3");
     }

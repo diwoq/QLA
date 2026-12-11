@@ -1722,6 +1722,21 @@ static void CG_PlayerFloatSprite(centity_t* cent, qhandle_t shader, qboolean sam
     VectorCopy(cent->lerpOrigin, fx->origin);
 }
 
+#ifdef CGAME_Q3A
+int CG_Q3AFrozenBodyOwner(const entityState_t* state) {
+    enum { OSP_TEAM_PROXY_MARKER = 667 };
+
+    // OSP sends the ice body as a separate player entity with a suit bit.
+    if (cgs.q3aFreeze && state->eType == ET_PLAYER && state->number >= MAX_CLIENTS &&
+        state->weapon == WP_NONE && (state->powerups & (1 << PW_BATTLESUIT)) &&
+        state->otherEntityNum >= 0 && state->otherEntityNum < MAX_CLIENTS &&
+        state->otherEntityNum2 != OSP_TEAM_PROXY_MARKER) {
+        return state->otherEntityNum;
+    }
+    return -1;
+}
+#endif
+
 static void CG_PlayerSprites(centity_t* cent) {
     int team = cgs.clientinfo[cent->currentState.clientNum].team;
     int flags = cent->currentState.eFlags;
@@ -1731,6 +1746,20 @@ static void CG_PlayerSprites(centity_t* cent) {
     if (!cg_drawSprites.integer) {
         return;
     }
+#ifdef CGAME_Q3A
+    {
+        int owner = CG_Q3AFrozenBodyOwner(&cent->currentState);
+        if (owner >= 0) {
+            int localTeam = cg.snap->ps.persistant[PERS_TEAM];
+            if (cgs.clientinfo[owner].infoValid && cgs.clientinfo[owner].team == localTeam &&
+                (localTeam == TEAM_RED || localTeam == TEAM_BLUE) &&
+                (cg_drawSpriteSelf.integer || owner != cg.clientNum)) {
+                CG_PlayerFloatSprite(cent, cgs.media.frozenShader, qtrue);
+            }
+            return;
+        }
+    }
+#endif
     if (cgs.gametype >= GT_TEAM) {
         sameTeam = cg.snap->ps.persistant[PERS_TEAM] == team;
     }
@@ -1918,12 +1947,7 @@ static void CG_PlayerSplash(centity_t* cent) {
 
 void CG_AddRefEntityWithPowerups(refEntity_t* ent, entityState_t* state, int team) {
 #ifdef CGAME_Q3A
-    enum { OSP_TEAM_PROXY_MARKER = 667 };
-    // OSP encodes the ice body as a separate player entity. The suit bit is its marker.
-    if (cgs.q3aFreeze && state->eType == ET_PLAYER && state->number >= MAX_CLIENTS &&
-        state->weapon == WP_NONE && (state->powerups & (1 << PW_BATTLESUIT)) &&
-        state->otherEntityNum >= 0 && state->otherEntityNum <= MAX_CLIENTS &&
-        state->otherEntityNum2 != OSP_TEAM_PROXY_MARKER) {
+    if (CG_Q3AFrozenBodyOwner(state) >= 0) {
         trap_R_AddRefEntityToScene(ent);
         ent->customShader = cgs.media.iceShardShader3;
         trap_R_AddRefEntityToScene(ent);

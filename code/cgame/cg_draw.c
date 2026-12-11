@@ -2479,23 +2479,46 @@ static void CG_DrawCrosshair3D(void) {
 static void CG_ScanForCrosshairEntity(void) {
 	trace_t trace;
 	vec3_t start, end;
+	int clientNum;
 
 	VectorCopy(cg.refdef.vieworg, start);
 	VectorMA(start, 131072, cg.refdef.viewaxis[0], end);
 
 	CG_Trace(&trace, start, vec3_origin, vec3_origin, end,
 			 cg.snap->ps.clientNum, CONTENTS_SOLID | CONTENTS_BODY);
-	if (trace.entityNum >= MAX_CLIENTS) {
+	clientNum = trace.entityNum;
+	if (clientNum >= MAX_CLIENTS) {
+#ifdef CGAME_Q3A
+		const centity_t* body;
+		int team = cg.snap->ps.persistant[PERS_TEAM];
+
+		if (trace.entityNum >= ENTITYNUM_MAX_NORMAL || (team != TEAM_RED && team != TEAM_BLUE)) {
+			return;
+		}
+		body = &cg_entities[trace.entityNum];
+		if (!body->currentValid) {
+			return;
+		}
+		clientNum = CG_Q3AFrozenBodyOwner(&body->currentState);
+		if (clientNum < 0 || clientNum == cg.snap->ps.clientNum ||
+			!cgs.clientinfo[clientNum].infoValid || cgs.clientinfo[clientNum].team != team) {
+			return;
+		}
+#else
 		return;
+#endif
 	}
 
 	if ((cg_entities[trace.entityNum].currentState.powerups & (1 << PW_INVIS)) &&
 		!(cgs.gametype >= GT_TEAM &&
-		  cg.snap->ps.persistant[PERS_TEAM] == cgs.clientinfo[trace.entityNum].team)) {
+		  cg.snap->ps.persistant[PERS_TEAM] == cgs.clientinfo[clientNum].team)) {
 		return;
 	}
 
-	cg.crosshairClientNum = trace.entityNum;
+	cg.crosshairClientNum = clientNum;
+#ifdef CGAME_Q3A
+	cg.crosshairFrozenBody = trace.entityNum >= MAX_CLIENTS;
+#endif
 	cg.crosshairClientTime = cg.time;
 }
 
@@ -2593,7 +2616,11 @@ static void CG_DrawCrosshairNames(void) {
 	watching = ch_drawTargetStatus.integer &&
 			   (cg.demoPlayback || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR);
 	if (teammate) {
-		if (cg_teammateNames.integer || !cg_teammateCrosshairNames.integer) {
+		qboolean overheadName = cg_teammateNames.integer != 0;
+#ifdef CGAME_Q3A
+		overheadName = overheadName && !cg.crosshairFrozenBody;
+#endif
+		if (overheadName || !cg_teammateCrosshairNames.integer) {
 			return;
 		}
 		opacity = cg_teammateCrosshairNamesOpacity.value;
@@ -2609,6 +2636,9 @@ static void CG_DrawCrosshairNames(void) {
 	CG_DrawText(320 - CG_DrawTextWidth(name, 0.26f, 0, 0) * 0.5f, 190, 0, 0.26f, color, name, 0, 0, ITEM_TEXTSTYLE_SHADOWED);
 
 	if (cg_drawCrosshairTeamHealth.value != 0.0f && (teammate || watching) &&
+#ifdef CGAME_Q3A
+		!cg.crosshairFrozenBody &&
+#endif
 		cg_entities[cg.crosshairClientNum].currentState.health > 0) {
 		cent = &cg_entities[cg.crosshairClientNum];
 		size = cg_drawCrosshairTeamHealthSize.value;
@@ -2666,6 +2696,7 @@ static void CG_DrawTeammateNames(void) {
 	static const vec4_t armorColor = {0.0f, 0.625f, 1.0f, 1.0f};
 	int i, j, len, count, boxWidth, nameWidth, nameHeight, xoff, armorWidth;
 	int health, armor, maxHealth, localTeam;
+	int entityNum, clientNum, entityCount;
 	qboolean sameTeam, spectator, frozen, showName, showBars;
 	float scale, fontSize, sx, sy, nx, ny, x, y, extra, barX, barY, iconX, iconY;
 	const float* textColor;
@@ -2688,10 +2719,36 @@ static void CG_DrawTeammateNames(void) {
 	fontSize = CG_FontPixelSize(CG_EngineFont(1), 0.12f);
 	localTeam = cg.snap->ps.persistant[PERS_TEAM];
 
-	for (i = 0; i < cgs.maxclients; i++) {
-		cent = &cg_entities[i];
-		if (!cent->currentValid || cent->currentState.clientNum == cg.snap->ps.clientNum ||
-			cent->currentState.eType != ET_PLAYER || (cent->currentState.eFlags & EF_DEAD)) {
+	entityCount = cgs.maxclients;
+#ifdef CGAME_Q3A
+	if (cgs.q3aFreeze) {
+		entityCount = cg.snap->numEntities;
+	}
+#endif
+	for (i = 0; i < entityCount; i++) {
+		entityNum = i;
+#ifdef CGAME_Q3A
+		if (cgs.q3aFreeze) {
+			entityNum = cg.snap->entities[i].number;
+		}
+#endif
+		cent = &cg_entities[entityNum];
+		if (!cent->currentValid || cent->currentState.eType != ET_PLAYER) {
+			continue;
+		}
+		clientNum = cent->currentState.clientNum;
+		frozen = (cent->currentState.powerups & (1 << PW_FREEZE)) != 0;
+		if (entityNum >= cgs.maxclients) {
+#ifdef CGAME_Q3A
+			clientNum = CG_Q3AFrozenBodyOwner(&cent->currentState);
+			frozen = qtrue;
+#else
+			continue;
+#endif
+		} else if (cent->currentState.eFlags & EF_DEAD) {
+			continue;
+		}
+		if (clientNum < 0 || clientNum >= MAX_CLIENTS || clientNum == cg.snap->ps.clientNum) {
 			continue;
 		}
 
@@ -2701,7 +2758,7 @@ static void CG_DrawTeammateNames(void) {
 		if (DotProduct(delta, cg.refdef.viewaxis[0]) <= 0) {
 			continue;
 		}
-		ci = &cgs.clientinfo[cent->currentState.clientNum];
+		ci = &cgs.clientinfo[clientNum];
 		if (!ci->infoValid) {
 			continue;
 		}
@@ -2728,15 +2785,10 @@ static void CG_DrawTeammateNames(void) {
 		nameHeight = CG_DrawTextHeight(name, 0.12f, 0, 1);
 		boxWidth = nameWidth > 11 ? nameWidth : 11;
 
-		frozen = qfalse;
 		count = 0;
-		for (j = 1; j <= PW_NUM_POWERUPS; j++) {
-			if ((cent->currentState.powerups & (1 << j)) && j != PW_FLIGHT) {
-				if (j == PW_FREEZE) {
-					frozen = qtrue;
-				} else {
-					count++;
-				}
+		for (j = 1; entityNum < cgs.maxclients && j <= PW_NUM_POWERUPS; j++) {
+			if ((cent->currentState.powerups & (1 << j)) && j != PW_FLIGHT && j != PW_FREEZE) {
+				count++;
 			}
 		}
 
@@ -2841,7 +2893,7 @@ static void CG_DrawTeammateNames(void) {
 				trap_R_SetColor(NULL);
 				iconX += 10 * scale;
 			}
-		} else if (sameTeam) {
+		} else if (sameTeam && entityNum < cgs.maxclients) {
 			iconX = nx * cgs.glconfig.vidWidth - 4 * scale;
 			if (cg.time - cent->pe.lastPainTime < cg_drawHitFriendTime.integer) {
 				trap_R_SetColor(colorRed);

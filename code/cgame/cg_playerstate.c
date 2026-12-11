@@ -292,10 +292,28 @@ static sfxHandle_t CG_HitBeepSound(const playerState_t* ps) {
 }
 #endif
 
+static int CG_StackHitDamage(int damage) {
+    int deltaTime = cg.time - cg_ospLastHitTime;
+
+    if (cg_stackHitSounds.integer && deltaTime >= 0 && deltaTime < cg_stackHitSoundsTimeout.integer) {
+        cg_ospStackedDamage += damage;
+    } else {
+        cg_ospStackedDamage = damage;
+    }
+    cg_ospLastHitTime = cg.time;
+    return cg_ospStackedDamage;
+}
+
+static int CG_HitDamageTier(int damage) {
+    if (damage > 75) return 3;
+    if (damage > 50) return 2;
+    if (damage > 25) return 1;
+    return 0;
+}
+
 static void CG_CheckHitSounds(const playerState_t* ps, const playerState_t* ops) {
     if (ps->persistant[PERS_HITS] > ops->persistant[PERS_HITS]) {
 #ifdef CGAME_Q3A
-        // Q3A reports the target's health and armor here. Only an obituary confirms a frag.
         if (cg.time == cg_ospKillHitTime) {
             return;
         }
@@ -310,11 +328,26 @@ static void CG_CheckHitSounds(const playerState_t* ps, const playerState_t* ops)
 #endif
         if (cg_hitBeep.integer == 10) {
             trap_S_StartLocalSound(cgs.media.ospHitSounds[2][0], CHAN_LOCAL_SOUND);
-        } else if (cg_hitBeep.integer >= 4) {
-        } else if (cg_hitBeep.integer) {
 #ifdef CGAME_Q3A
+        } else if (cg_hitBeep.integer == 1) {
             trap_S_StartLocalSound(cgs.media.hitSounds[1], CHAN_LOCAL_SOUND);
+        } else if (cg_hitBeep.integer >= 2 && cg_hitBeep.integer <= 9) {
+            // Q3A stores attack information in wire slot 7.
+            enum { Q3A_PERS_ATTACKEE_ARMOR = 7 };
+            int attackInfo = ps->persistant[Q3A_PERS_ATTACKEE_ARMOR];
+            int hits = ps->persistant[PERS_HITS] - ops->persistant[PERS_HITS];
+            int damage = attackInfo ? (attackInfo & 0xff) : hits;
+            if (cg_hitBeep.integer >= 4) {
+                CG_OSP_HitBeepDamage(damage);
+            } else {
+                int tier = CG_HitDamageTier(CG_StackHitDamage(damage));
+                if (cg_hitBeep.integer == 3) {
+                    tier = 3 - tier;
+                }
+                trap_S_StartLocalSound(cgs.media.hitSounds[tier], CHAN_LOCAL_SOUND);
+            }
 #else
+        } else if (cg_hitBeep.integer > 0 && cg_hitBeep.integer < 4) {
             trap_S_StartLocalSound(CG_HitBeepSound(ps), CHAN_LOCAL_SOUND);
 #endif
         }
@@ -324,7 +357,7 @@ static void CG_CheckHitSounds(const playerState_t* ps, const playerState_t* ops)
 }
 
 void CG_OSP_HitBeepDamage(int damage) {
-    int set, bracket, deltaTime;
+    int set, bracket;
     sfxHandle_t sfx;
 
     if (cg_hitBeep.integer < 4 || cg_hitBeep.integer > 9 || damage <= 0) {
@@ -334,25 +367,9 @@ void CG_OSP_HitBeepDamage(int damage) {
         return;
     }
 
-    deltaTime = cg.time - cg_ospLastHitTime;
-    if (cg_stackHitSounds.integer && deltaTime >= 0 && deltaTime < cg_stackHitSoundsTimeout.integer) {
-        cg_ospStackedDamage += damage;
-    } else {
-        cg_ospStackedDamage = damage;
-    }
-    cg_ospLastHitTime = cg.time;
-    damage = cg_ospStackedDamage;
-
+    damage = CG_StackHitDamage(damage);
     set = (cg_hitBeep.integer >= 8) ? 2 : (cg_hitBeep.integer >= 6) ? 1 : 0;
-    if (damage > 75) {
-        bracket = 3;
-    } else if (damage > 50) {
-        bracket = 2;
-    } else if (damage > 25) {
-        bracket = 1;
-    } else {
-        bracket = 0;
-    }
+    bracket = CG_HitDamageTier(damage);
     if (cg_hitBeep.integer & 1) {
         bracket = 3 - bracket;
     }

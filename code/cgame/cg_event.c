@@ -174,10 +174,10 @@ static void CG_ShowFragMessage(int target, int mod, const char* targetName) {
     qboolean sameTeam = cgs.gametype >= GT_TEAM &&
                         cg.snap->ps.persistant[PERS_TEAM] == cgs.clientinfo[target].team;
 
-    if (cgs.gametype == GT_FREEZE) {
-        if (mod == MOD_THAW) {
-            s = va("You thawed %s.", targetName);
-        } else if (mod == MOD_TELEFRAG) {
+    if (mod == MOD_THAW) {
+        s = va("You thawed %s.", targetName);
+    } else if (cgs.gametype == GT_FREEZE) {
+        if (mod == MOD_TELEFRAG) {
             s = sameTeam ? va("You froze %s, your teammate.", targetName) : va("You froze %s.", targetName);
         } else {
             s = sameTeam ? va("You froze %s, your teammate.\n\n^1Watch your fire!^7", targetName)
@@ -213,8 +213,7 @@ static qboolean CG_Watching(void) {
             (cg.snap->ps.pm_flags & PMF_FOLLOW)) ? qtrue : qfalse;
 }
 
-static void CG_Obituary(entityState_t* ent) {
-    int mod;
+static void CG_Obituary(const entityState_t* ent, int mod, qboolean isQ3AThaw) {
     int target, attacker;
     char* message;
     char* message2;
@@ -229,17 +228,15 @@ static void CG_Obituary(entityState_t* ent) {
 
     target = ent->otherEntityNum;
     attacker = ent->otherEntityNum2;
-    mod = ent->eventParm;
-
     if (target < 0 || target >= MAX_CLIENTS) {
         CG_Error("CG_Obituary: target out of range");
     }
 
-    if (target == cg.clientNum) {
+    if (!isQ3AThaw && target == cg.clientNum) {
         cg.killerName[0] = 0;
     }
 
-    if (cg_drawDeadFriendTime.value != 0.0f && cgs.gametype >= GT_TEAM &&
+    if (!isQ3AThaw && cg_drawDeadFriendTime.value != 0.0f && cgs.gametype >= GT_TEAM &&
         cg.snap->ps.persistant[PERS_TEAM] == cgs.clientinfo[target].team && target != cg.clientNum &&
         cgs.gametype != GT_RR && cgs.gametype != GT_FREEZE) {
         floatingEffect_t* fx = CG_AllocFloatingEffect();
@@ -268,7 +265,9 @@ static void CG_Obituary(entityState_t* ent) {
         attackerTeam = cgs.clientinfo[attacker].team;
         CG_AddObituary(cgs.clientinfo[target].name, cgs.clientinfo[attacker].name,
                        victimTeam, attackerTeam, 1, weaponIcon);
-        CG_SpecFollowKiller(attacker);
+        if (!isQ3AThaw) {
+            CG_SpecFollowKiller(attacker);
+        }
     } else {
         CG_AddObituary(cgs.clientinfo[target].name, "",
                        victimTeam, 0, 0, weaponIcon);
@@ -296,7 +295,7 @@ static void CG_Obituary(entityState_t* ent) {
 
 #ifdef CGAME_Q3A
     if (attacker == cg.snap->ps.clientNum && attacker != target && mod != MOD_SWITCH_TEAMS) {
-        if (attacker == cg.clientNum) {
+        if (!isQ3AThaw && attacker == cg.clientNum) {
             CG_Q3AFragSound();
         }
         if (cg_drawFragMessages.integer) {
@@ -417,7 +416,7 @@ static void CG_Obituary(entityState_t* ent) {
     }
 #endif
 
-    if (cg_followKiller.integer && (cg.snap->ps.pm_flags & PMF_FOLLOW) &&
+    if (!isQ3AThaw && cg_followKiller.integer && (cg.snap->ps.pm_flags & PMF_FOLLOW) &&
         target == cg.snap->ps.clientNum && (cg.snap->ps.eFlags & EF_SPECTATOR)) {
         cg.autoFollowClient = attacker;
         cg.autoFollowTime = cg.time + 400;
@@ -429,7 +428,7 @@ static void CG_Obituary(entityState_t* ent) {
     } else {
         Q_strncpyz(attackerName, Info_ValueForKey(attackerInfo, "n"), sizeof(attackerName) - 2);
         strcat(attackerName, S_COLOR_WHITE);
-        if (target == cg.snap->ps.clientNum) {
+        if (!isQ3AThaw && target == cg.snap->ps.clientNum) {
             Q_strncpyz(cg.killerName, attackerName, sizeof(cg.killerName));
             cg.killerIcon = weaponIcon;
         }
@@ -1682,14 +1681,23 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
             trap_S_StartSound(NULL, es->number, CHAN_VOICE, CG_CustomSound(es->number, "*drown.wav"));
             break;
 
-        case EV_OBITUARY:
+        case EV_OBITUARY: {
+            qboolean isQ3AThaw = qfalse;
+
             DEBUGNAME("EV_OBITUARY");
-            CG_StreamerFrag(es);
-            if (es->otherEntityNum2 == cg.snap->ps.clientNum && es->otherEntityNum != es->otherEntityNum2) {
-                CG_DamagePlumKill();
+#ifdef CGAME_Q3A
+            // OSP Freeze Tag sends assisted thaws as MOD_UNKNOWN obituaries.
+            isQ3AThaw = cgs.q3aFreeze && es->eventParm == MOD_UNKNOWN;
+#endif
+            if (!isQ3AThaw) {
+                CG_StreamerFrag(es);
+                if (es->otherEntityNum2 == cg.snap->ps.clientNum && es->otherEntityNum != es->otherEntityNum2) {
+                    CG_DamagePlumKill();
+                }
             }
-            CG_Obituary(es);
+            CG_Obituary(es, isQ3AThaw ? MOD_THAW : es->eventParm, isQ3AThaw);
             break;
+        }
 
         case EV_POWERUP_QUAD:
             DEBUGNAME("EV_POWERUP_QUAD");
@@ -1893,7 +1901,9 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
             DEBUGNAME("EV_DAMAGEPLUM");
             if (cg.snap->ps.clientNum == es->clientNum) {
                 CG_DamagePlum(es->time, es->generic1, cent->lerpOrigin);
+#ifndef CGAME_Q3A
                 CG_OSP_HitBeepDamage(es->time);
+#endif
             }
             break;
         case EV_AWARD:
