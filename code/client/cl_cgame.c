@@ -132,12 +132,13 @@ void CL_CgamePrefetchCommand(const char* s) {
     char value[MAX_STRING_CHARS];
     const char* p;
     int index, len;
+    int playerBase = CL_PlayerConfigstringBase();
 
     if (!cgvm || clc.state != CA_ACTIVE || !re.PrefetchSkin || strncmp(s, "cs ", 3)) {
         return;
     }
     index = atoi(s + 3);
-    if (index < CS_PLAYERS || index >= CS_PLAYERS + MAX_CLIENTS) {
+    if (index < playerBase || index >= playerBase + MAX_CLIENTS) {
         return;
     }
     p = strchr(s + 3, ' ');
@@ -153,7 +154,7 @@ void CL_CgamePrefetchCommand(const char* s) {
     if (len > 0 && value[len - 1] == '"') {
         value[len - 1] = '\0';
     }
-    VM_Call(cgvm, CG_PREFETCH_CLIENT, index - CS_PLAYERS, value);
+    VM_Call(cgvm, CG_PREFETCH_CLIENT, index - playerBase, value);
 }
 
 void CL_ConfigstringModified(void) {
@@ -204,7 +205,7 @@ void CL_ConfigstringModified(void) {
     if (index == CS_SYSTEMINFO) {
         CL_SystemInfoChanged();
     }
-    if (index >= CS_PLAYERS && index < CS_PLAYERS + MAX_CLIENTS) {
+    if (index >= CL_PlayerConfigstringBase() && index < CL_PlayerConfigstringBase() + MAX_CLIENTS) {
         CL_WarmPlayersChanged();
     }
 }
@@ -856,7 +857,8 @@ void CL_InitCGame(void) {
     mapname = Info_ValueForKey(info, "mapname");
     Com_sprintf(cl.mapname, sizeof(cl.mapname), "maps/%s.bsp", mapname);
 
-    cgvm = VM_Create("cgame", CL_CgameSystemCalls);
+    cgvm = VM_Create(CL_UsesQ3A() ? Q3A_CGAME_MODULE : "cgame",
+                     CL_CgameSystemCalls);
     if (!cgvm) {
         Com_Error(ERR_DROP, "VM_Create on cgame failed");
     }

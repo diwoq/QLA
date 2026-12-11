@@ -2386,6 +2386,7 @@ void RE_LoadWorldMap(const char* name) {
     R_PrefetchStart(name);
 
     int bsp_version;
+    int size, headerLumps, headerSize;
     int i;
     dheader_t* header;
     union {
@@ -2417,7 +2418,7 @@ void RE_LoadWorldMap(const char* name) {
 
     tr.worldMapLoaded = qtrue;
 
-    ri.FS_ReadFile(name, &buffer.v);
+    size = ri.FS_ReadFile(name, &buffer.v);
     if (!buffer.b) {
         ri.Error(ERR_DROP, "RE_LoadWorldMap: %s not found", name);
     }
@@ -2433,17 +2434,34 @@ void RE_LoadWorldMap(const char* name) {
     startMarker = ri.Hunk_Alloc(0, h_low);
     c_gridVerts = 0;
 
+    if (size < (int)BSP_HEADER_SIZE(0)) {
+        ri.Error(ERR_DROP, "RE_LoadWorldMap: %s has truncated header", name);
+    }
     header = (dheader_t*)buffer.b;
     fileBase = (byte*)header;
 
     bsp_version = LittleLong(header->version);
-    if (bsp_version != BSP_VERSION) {
+    headerLumps = bsp_version == Q3A_BSP_VERSION && ri.Cvar_VariableIntegerValue(Q3A_ASSETS_CVAR)
+                  ? Q3A_HEADER_LUMPS : HEADER_LUMPS;
+    headerSize = BSP_HEADER_SIZE(headerLumps);
+    if (bsp_version != BSP_VERSION && headerLumps != Q3A_HEADER_LUMPS) {
         ri.Error(ERR_DROP, "RE_LoadWorldMap: %s has wrong version number (%i should be %i)",
                  name, bsp_version, BSP_VERSION);
     }
-
-    for (i = 0; i < sizeof(dheader_t) / 4; i++) {
+    if (size < headerSize) {
+        ri.Error(ERR_DROP, "RE_LoadWorldMap: %s has truncated header", name);
+    }
+    for (i = 0; i < headerSize / (int)sizeof(int); i++) {
         ((int*)header)[i] = LittleLong(((int*)header)[i]);
+    }
+    if (headerLumps == Q3A_HEADER_LUMPS) {
+        for (i = 0; i < headerLumps; i++) {
+            const lump_t* lump = &header->lumps[i];
+            if (lump->fileofs < 0 || lump->filelen < 0 || lump->fileofs > size ||
+                lump->filelen > size - lump->fileofs) {
+                ri.Error(ERR_DROP, "RE_LoadWorldMap: %s has a bad lump %i", name, i);
+            }
+        }
     }
 
     R_LoadEntities(&header->lumps[LUMP_ENTITIES]);
@@ -2457,7 +2475,9 @@ void RE_LoadWorldMap(const char* name) {
     R_LoadSubmodels(&header->lumps[LUMP_MODELS]);
     R_LoadVisibility(&header->lumps[LUMP_VISIBILITY]);
     R_LoadLightGrid(&header->lumps[LUMP_LIGHTGRID]);
-    R_LoadAdvertisements(&header->lumps[LUMP_ADVERTISEMENTS]);
+    if (headerLumps == HEADER_LUMPS) {
+        R_LoadAdvertisements(&header->lumps[LUMP_ADVERTISEMENTS]);
+    }
 
     R_CalcVertexLightDirs();
 

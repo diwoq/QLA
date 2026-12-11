@@ -39,6 +39,7 @@ typedef struct {
     int cursize;
     int readcount;
     int bit;
+    qboolean q3a;
 } msg_t;
 
 void MSG_Init(msg_t* buf, byte* data, int length);
@@ -187,6 +188,7 @@ typedef struct {
     byte unsentBuffer[MAX_MSGLEN];
 
     int challenge;
+    qboolean challengeChecksum;
     int lastSentTime;
     int lastSentSize;
 
@@ -201,6 +203,16 @@ void Netchan_TransmitNextFragment(netchan_t* chan);
 qboolean Netchan_Process(netchan_t* chan, msg_t* msg);
 
 #define PROTOCOL_VERSION 91
+#define Q3A_PROTOCOL_VERSION 68
+#define Q3A_MODERN_PROTOCOL_VERSION 71
+#define Q3A_MAX_MSGLEN 16384
+#define Q3A_DOWNLOAD_CACHE "q3a-downloads"
+#define Q3A_MAX_DOWNLOAD_BYTES (256 * 1024 * 1024)
+typedef struct {
+    char name[MAX_QPATH];
+    int checksum;
+} q3aDownload_t;
+#define Q3A_CGAME_MODULE "cgame_q3a"
 
 extern int demo_protocols[];
 
@@ -412,6 +424,11 @@ void FS_InitFilesystem(void);
 void FS_Shutdown(qboolean closemfp);
 
 qboolean FS_ConditionalRestart(int checksumFeed, qboolean disconnect);
+qboolean FS_SetQ3ASession(qboolean active);
+void FS_SetQ3AMap(const char* mapName);
+void FS_RequireQ3AMap(void);
+int FS_Q3ABuildDownloads(q3aDownload_t* downloads, int capacity);
+qboolean FS_Q3ACommitDownload(const char* tempName, const char* localName, int checksum);
 void FS_Restart(int checksumFeed);
 void FS_WorkshopRestart(void);
 void FS_WarmPrefix(const char* prefix);
@@ -419,6 +436,9 @@ void FS_WarmPrefix(const char* prefix);
 void FS_AddGameDirectory(const char* path, const char* dir);
 
 char** FS_ListFiles(const char* directory, const char* extension, int* numfiles);
+char** FS_ListQLShaders(const char* extension, int* numfiles);
+long FS_ReadQLShader(const char* qpath, void** buffer);
+void FS_SetQLShaderImageSource(qboolean enabled);
 
 void FS_FreeFileList(char** list);
 
@@ -591,6 +611,7 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect);
 int Com_Milliseconds(void);
 unsigned Com_BlockChecksum(const void* buffer, int length);
 char* Com_MD5File(const char* filename, int length, const char* prefix, int prefix_len);
+void Com_MD5Buffer(const void* data, unsigned length, char hex[33]);
 
 int Com_Filter(char* filter, char* name, int casesensitive);
 int Com_FilterPath(char* filter, char* name, int casesensitive);
@@ -830,6 +851,9 @@ int64_t Sys_Microseconds(void);
 qboolean Sys_SleepMicroseconds(int64_t usec);
 
 qboolean Sys_WebFetch(const char* url, const char* ospath, int maxBytes);
+#ifdef _WIN32
+qboolean Sys_WebFetchDownload(const char* url, const char* ospath, int maxBytes);
+#endif
 
 void* Sys_ThreadCreate(void (*function)(void*), void* argument);
 void* Sys_PipeOpen(const char* const* argv, const char* logPath);

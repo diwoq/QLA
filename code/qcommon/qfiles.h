@@ -222,6 +222,7 @@ typedef struct {
 #define BSP_IDENT (('P' << 24) + ('S' << 16) + ('B' << 8) + 'I')
 
 #define BSP_VERSION 47
+#define Q3A_BSP_VERSION 46
 
 #define MAX_MAP_MODELS 0x400
 #define MAX_MAP_BRUSHES 0x8000
@@ -282,6 +283,8 @@ typedef struct {
 #define LUMP_VISIBILITY 16
 #define LUMP_ADVERTISEMENTS 17
 #define HEADER_LUMPS 18
+#define Q3A_HEADER_LUMPS LUMP_ADVERTISEMENTS
+#define BSP_HEADER_SIZE(lumps) (2 * sizeof(int) + (lumps) * sizeof(lump_t))
 
 typedef struct {
     int ident;

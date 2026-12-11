@@ -43,6 +43,7 @@ typedef enum {
     IMGFLAG_CLAMPTOEDGE = 0x0040,
     IMGFLAG_GENNORMALMAP = 0x0080,
     IMGFLAG_UI = 0x0100,
+    IMGFLAG_QL_SHADER = 0x0800,
 } imgFlags_t;
 
 typedef struct image_s {
@@ -113,6 +114,7 @@ int R_AspectRatioOf(int width, int height);
 float R_NoiseGet4f(float x, float y, float z, double t);
 void R_NoiseInit(void);
 
+extern qboolean r_qlShaderImages;
 image_t* R_FindImageFile(const char* name, imgType_t type, imgFlags_t flags);
 extern int64_t r_imageDecodeUs, r_imageUploadUs, r_imageReadUs;
 extern int r_imageCount;

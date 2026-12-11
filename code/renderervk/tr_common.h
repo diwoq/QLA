@@ -204,6 +204,7 @@ typedef enum
 	IMGFLAG_RGB            = 0x0100,
 	IMGFLAG_COLORSHIFT     = 0x0200,
 	IMGFLAG_UI             = 0x0400,
+    IMGFLAG_QL_SHADER = 0x0800,
 } imgFlags_t;
 
 typedef enum {
@@ -240,6 +241,7 @@ extern cvar_t *r_ext_max_anisotropy;
 float R_NoiseGet4f( float x, float y, float z, double t );
 void  R_NoiseInit( void );
 
+extern qboolean r_qlShaderImages;
 image_t *R_FindImageFile( const char *name, imgFlags_t flags );
 image_t *R_CreateImage( const char *name, const char *name2, byte *pic, int width, int height, imgFlags_t flags );
 void R_UploadSubImage( byte *data, int x, int y, int width, int height, image_t *image );

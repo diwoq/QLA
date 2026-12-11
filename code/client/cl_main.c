@@ -20,8 +20,13 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "client.h"
+#include <errno.h>
 #include <limits.h>
 #include "zlib.h"
+#ifdef _WIN32
+#include <SDL3/SDL_atomic.h>
+#include <SDL3/SDL_thread.h>
+#endif
 
 #include "../qcommon/q_steam.h"
 #include "../qcommon/official_key.h"
@@ -248,6 +253,11 @@ void CL_Record_f(void) {
     entityState_t* ent;
     entityState_t nullstate;
     char* s;
+
+    if (CL_UsesQ3A()) {
+        Com_Printf("Recording Q3A demos is not supported.\n");
+        return;
+    }
 
     if (clc.demorecording) {
         Com_Printf("Already recording.\n");
@@ -1590,6 +1600,8 @@ static void CL_OldGame(void) {
 }
 
 void CL_Disconnect(qboolean showMainMenu) {
+    qboolean leaveQ3A;
+
     if (!com_cl_running || !com_cl_running->integer) {
         return;
     }
@@ -1600,6 +1612,11 @@ void CL_Disconnect(qboolean showMainMenu) {
 
     if (clc.demorecording) {
         CL_StopRecord_f();
+    }
+
+    if (CL_UsesQ3A()) {
+        CL_CancelQ3ADownloads();
+        Cvar_Set("cl_guid", "");
     }
 
     if (clc.download) {
@@ -1629,6 +1646,12 @@ void CL_Disconnect(qboolean showMainMenu) {
         CL_WritePacket();
     }
 
+    leaveQ3A = FS_SetQ3ASession(qfalse);
+    if (leaveQ3A) {
+        CL_ClearMemory(qfalse);
+        CL_Snd_Shutdown();
+    }
+
     FS_PureServerSetLoadedPaks("", "");
     FS_PureServerSetReferencedPaks("", "");
 
@@ -1655,6 +1678,13 @@ void CL_Disconnect(qboolean showMainMenu) {
         CL_OldGame();
     else
         noGameRestart = qfalse;
+
+    if (leaveQ3A) {
+        FS_Restart(0);
+        if (showMainMenu && !com_errorEntered) {
+            CL_StartHunkUsers(qfalse);
+        }
+    }
 }
 
 void CL_ForwardCommandToServer(const char* string) {
@@ -1788,10 +1818,13 @@ void CL_Connect_f(void) {
     char server[MAX_OSPATH];
     const char* serverString;
     int argc = Cmd_Argc();
+    int i, protocol = PROTOCOL_VERSION;
+    qboolean forcedProtocol = qfalse;
+    qboolean q3a;
     netadrtype_t family = NA_UNSPEC;
 
-    if (argc != 2 && argc != 3) {
-        Com_Printf("usage: connect [-4|-6] server\n");
+    if (argc < 2 || argc > 4) {
+        Com_Printf("usage: connect [-4|-6] [-68|-71|-91] server\n");
         return;
     }
 
@@ -1799,17 +1832,25 @@ void CL_Connect_f(void) {
         return;
     }
 
-    if (argc == 2)
-        Q_strncpyz(server, Cmd_Argv(1), sizeof(server));
-    else {
-        if (!strcmp(Cmd_Argv(1), "-4"))
-            family = NA_IP;
-        else if (!strcmp(Cmd_Argv(1), "-6"))
-            family = NA_IP6;
-        else
-            Com_Printf("warning: only -4 or -6 as address type understood.\n");
+    for (i = 1; i < argc - 1; i++) {
+        const char* option = Cmd_Argv(i);
 
-        Q_strncpyz(server, Cmd_Argv(2), sizeof(server));
+        if (family == NA_UNSPEC && (!strcmp(option, "-4") || !strcmp(option, "-6"))) {
+            family = option[1] == '4' ? NA_IP : NA_IP6;
+        } else if (!forcedProtocol && (!strcmp(option, "-68") || !strcmp(option, "-71") || !strcmp(option, "-91"))) {
+            protocol = atoi(option + 1);
+            forcedProtocol = qtrue;
+        } else {
+            Com_Printf("usage: connect [-4|-6] [-68|-71|-91] server\n");
+            return;
+        }
+    }
+    Q_strncpyz(server, Cmd_Argv(argc - 1), sizeof(server));
+    q3a = protocol != PROTOCOL_VERSION;
+
+    // The Q3A server is a separate process, even on the same machine.
+    if (q3a && !strcmp(server, "localhost")) {
+        Q_strncpyz(server, "127.0.0.1", sizeof(server));
     }
 
     if (clReconnectActive && Q_stricmp(server, clReconnectServer)) {
@@ -1828,7 +1869,9 @@ void CL_Connect_f(void) {
 
     Q_strncpyz(cl_reconnectArgs, Cmd_Args(), sizeof(cl_reconnectArgs));
 
-    CL_RequestMotd();
+    if (!q3a) {
+        CL_RequestMotd();
+    }
 
     clc.serverMessage[0] = 0;
 
@@ -1850,6 +1893,12 @@ void CL_Connect_f(void) {
         clc.state = CA_DISCONNECTED;
         return;
     }
+    if (q3a && clc.serverAddress.type != NA_IP && clc.serverAddress.type != NA_IP6) {
+        Com_Printf("connect -%d requires an IP server address\n", protocol);
+        return;
+    }
+    clc.protocol = protocol;
+    clc.autoProtocol = !forcedProtocol && (clc.serverAddress.type == NA_IP || clc.serverAddress.type == NA_IP6);
     if (clc.serverAddress.port == 0) {
         clc.serverAddress.port = BigShort(PORT_SERVER);
     }
@@ -1857,6 +1906,9 @@ void CL_Connect_f(void) {
     serverString = NET_AdrToStringwPort(clc.serverAddress);
 
     Com_Printf("%s resolved to %s\n", clc.servername, serverString);
+    if (q3a) {
+        Com_DPrintf("Connecting to %s using Q3A protocol %d\n", serverString, clc.protocol);
+    }
 
     if (NET_IsLocalAddress(clc.serverAddress))
         clc.state = CA_CHALLENGING;
@@ -1864,6 +1916,10 @@ void CL_Connect_f(void) {
         clc.state = CA_CONNECTING;
 
         clc.challenge = (((unsigned int)rand() << 16) ^ (unsigned int)rand()) ^ Com_Milliseconds();
+        if (protocol == Q3A_MODERN_PROTOCOL_VERSION) {
+            Com_RandomBytes((byte*)&clc.clientChallenge, sizeof(clc.clientChallenge));
+            clc.clientChallenge &= INT_MAX;
+        }
     }
 
     Key_SetCatcher(0);
@@ -1895,7 +1951,7 @@ static int CL_PlayerNames(const char** namesPtr, char (*names)[MAX_NAME_LENGTH],
         if (i == clc.clientNum) {
             continue;
         }
-        info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_PLAYERS + i];
+        info = cl.gameState.stringData + cl.gameState.stringOffsets[CL_PlayerConfigstringBase() + i];
         name = Info_ValueForKey(info, "n");
         if (name[0] == '\0') {
             continue;
@@ -1976,6 +2032,10 @@ void CL_Rcon_f(void) {
 
 void CL_SendPureChecksums(void) {
     char cMsg[MAX_INFO_VALUE];
+
+    if (CL_UsesQ3A() && !cl_connectedToPureServer) {
+        return;
+    }
 
     Com_sprintf(cMsg, sizeof(cMsg), "cp %d %s", cl.serverId, FS_ReferencedPakPureChecksums());
 
@@ -2245,6 +2305,196 @@ void CL_BeginDownload(const char* localName, const char* remoteName) {
     CL_AddReliableCommand(va("download %s", remoteName), qfalse);
 }
 
+static void CL_Q3ADownloadPath(int checksum, char* path, int size) {
+    Com_sprintf(path, size, "%s/%08x.pk3", Q3A_DOWNLOAD_CACHE, (unsigned)checksum);
+}
+
+static void CL_Q3ADownloadTempName(void) {
+    unsigned nonce;
+    static unsigned serial;
+
+    if (!Sys_RandomBytes((byte*)&nonce, sizeof(nonce))) {
+        nonce = (unsigned)Sys_Milliseconds();
+    }
+    Com_sprintf(clc.downloadTempName, sizeof(clc.downloadTempName),
+                "%s/%08x-%08x.tmp", Q3A_DOWNLOAD_CACHE, nonce, ++serial);
+}
+
+#ifdef _WIN32
+typedef struct {
+    SDL_AtomicInt state;
+    char url[MAX_CVAR_VALUE_STRING + MAX_QPATH + 2];
+    char path[MAX_OSPATH * 2];
+} q3aHttpJob_t;
+
+enum { Q3A_HTTP_PENDING, Q3A_HTTP_OK, Q3A_HTTP_FAILED, Q3A_HTTP_CANCELLED };
+static q3aHttpJob_t* cl_q3aHttpJob;
+
+static int SDLCALL CL_Q3AHttpThread(void* data) {
+    q3aHttpJob_t* job = data;
+    int state = Sys_WebFetchDownload(job->url, job->path, Q3A_MAX_DOWNLOAD_BYTES) ? Q3A_HTTP_OK : Q3A_HTTP_FAILED;
+
+    if (!SDL_CompareAndSwapAtomicInt(&job->state, Q3A_HTTP_PENDING, state)) {
+        remove(job->path);
+        free(job);
+    }
+    return 0;
+}
+
+static qboolean CL_StartQ3AHttp(const char* remoteName, int flags) {
+    q3aHttpJob_t* job;
+    fileHandle_t file;
+    SDL_Thread* thread;
+    size_t urlLength = strlen(clc.sv_dlURL);
+
+    if (((flags | clc.sv_allowDownload) & DLF_NO_REDIRECT) ||
+        (Q_stricmpn(clc.sv_dlURL, "https://", 8) && Q_stricmpn(clc.sv_dlURL, "http://", 7)) ||
+        strpbrk(clc.sv_dlURL, "?#@\\ \t\r\n")) {
+        return qfalse;
+    }
+    job = calloc(1, sizeof(*job));
+    if (!job) {
+        return qfalse;
+    }
+    CL_Q3ADownloadTempName();
+    Com_sprintf(job->url, sizeof(job->url), "%s%s%s", clc.sv_dlURL,
+                clc.sv_dlURL[urlLength - 1] == '/' ? "" : "/", remoteName);
+    Com_sprintf(job->path, sizeof(job->path), "%s/%s", Cvar_VariableString("fs_homepath"), clc.downloadTempName);
+    file = FS_SV_FOpenFileWrite(clc.downloadTempName);
+    if (!file) {
+        free(job);
+        return qfalse;
+    }
+    FS_FCloseFile(file);
+    thread = SDL_CreateThread(CL_Q3AHttpThread, "Q3A PK3 download", job);
+    if (!thread) {
+        FS_Remove(job->path);
+        free(job);
+        return qfalse;
+    }
+    cl_q3aHttpJob = job;
+    SDL_DetachThread(thread);
+    Cvar_Set("cl_downloadName", remoteName);
+    Cvar_Set("cl_downloadSize", "0");
+    Cvar_Set("cl_downloadCount", "0");
+    Cvar_SetValue("cl_downloadTime", cls.realtime);
+    Com_Printf("Q3A HTTP download: %s\n", remoteName);
+    return qtrue;
+}
+
+static void CL_PollQ3AHttp(void) {
+    q3aHttpJob_t* job = cl_q3aHttpJob;
+    int state;
+
+    if (!job || (state = SDL_GetAtomicInt(&job->state)) == Q3A_HTTP_PENDING) {
+        return;
+    }
+    cl_q3aHttpJob = NULL;
+    free(job);
+    CL_FinishQ3ADownload(state == Q3A_HTTP_OK);
+}
+#endif
+
+static void CL_RemoveQ3ATempDownload(void) {
+    if (*clc.downloadTempName) {
+        char path[MAX_OSPATH * 2];
+        Com_sprintf(path, sizeof(path), "%s/%s", Cvar_VariableString("fs_homepath"), clc.downloadTempName);
+        FS_Remove(path);
+        *clc.downloadTempName = '\0';
+    }
+}
+
+void CL_CancelQ3ADownloads(void) {
+#ifdef _WIN32
+    if (cl_q3aHttpJob) {
+        q3aHttpJob_t* job = cl_q3aHttpJob;
+        cl_q3aHttpJob = NULL;
+        if (SDL_SetAtomicInt(&job->state, Q3A_HTTP_CANCELLED) == Q3A_HTTP_PENDING) {
+            // The detached worker owns its temporary file until it stops writing.
+            *clc.downloadTempName = '\0';
+        } else {
+            free(job);
+        }
+    }
+#endif
+    if (clc.download) {
+        FS_FCloseFile(clc.download);
+        clc.download = 0;
+    }
+    CL_RemoveQ3ATempDownload();
+    clc.q3aDownloadCount = clc.q3aDownloadIndex = clc.q3aDownloadCommand = 0;
+    *clc.downloadName = '\0';
+    Cvar_Set("cl_downloadName", "");
+}
+
+static void CL_StartQ3ADownload(qboolean allowHttp) {
+    const q3aDownload_t* pak = &clc.q3aDownloads[clc.q3aDownloadIndex];
+    int flags = Cvar_VariableIntegerValue("cl_q3aAllowDownload");
+    char path[MAX_OSPATH];
+
+    CL_Q3ADownloadPath(pak->checksum, path, sizeof(path));
+    clc.q3aDownloadCommand = 0;
+    Q_strncpyz(clc.downloadName, path, sizeof(clc.downloadName));
+#ifdef _WIN32
+    if (allowHttp && CL_StartQ3AHttp(pak->name, flags)) {
+        return;
+    }
+#endif
+    if ((flags | clc.sv_allowDownload) & DLF_NO_UDP) {
+        Com_Error(ERR_DROP, "No available Q3A download transport for %s", pak->name);
+        return;
+    }
+    Com_Printf("Q3A server download: %s\n", pak->name);
+    CL_BeginDownload(path, pak->name);
+    CL_Q3ADownloadTempName();
+    clc.q3aDownloadCommand = clc.reliableSequence;
+}
+
+qboolean CL_InitQ3ADownloads(void) {
+    int count = FS_Q3ABuildDownloads(clc.q3aDownloads, ARRAY_LEN(clc.q3aDownloads));
+
+    if (count < 0) {
+        Com_Error(ERR_DROP, "Too many referenced Q3A downloads");
+        return qfalse;
+    }
+    if (!count) {
+        return qfalse;
+    }
+    if (!(Cvar_VariableIntegerValue("cl_q3aAllowDownload") & DLF_ENABLE) ||
+        (clc.sv_downloadFlagsKnown && !(clc.sv_allowDownload & DLF_ENABLE))) {
+        Com_Error(ERR_DROP, "Missing Q3A PK3 %s. Downloads are disabled.", clc.q3aDownloads[0].name);
+        return qfalse;
+    }
+    clc.state = CA_CONNECTED;
+    clc.q3aDownloadCount = count;
+    clc.q3aDownloadIndex = 0;
+    CL_StartQ3ADownload(qtrue);
+    return qtrue;
+}
+
+void CL_FinishQ3ADownload(qboolean transferred) {
+    const q3aDownload_t* pak = &clc.q3aDownloads[clc.q3aDownloadIndex];
+
+    if (!transferred || !FS_Q3ACommitDownload(clc.downloadTempName, clc.downloadName, pak->checksum)) {
+        CL_RemoveQ3ATempDownload();
+        if (!clc.q3aDownloadCommand) {
+            Com_Printf("Q3A HTTP download or verification failed for %s\n", pak->name);
+            CL_StartQ3ADownload(qfalse);
+            return;
+        }
+        Com_Error(ERR_DROP, "Q3A PK3 download failed verification: %s", pak->name);
+        return;
+    }
+    *clc.downloadTempName = '\0';
+    if (++clc.q3aDownloadIndex < clc.q3aDownloadCount) {
+        CL_StartQ3ADownload(qtrue);
+    } else {
+        CL_CancelQ3ADownloads();
+        CL_AddReliableCommand("donedl", qfalse);
+    }
+    CL_WritePacket();
+}
+
 void CL_NextDownload(void) {
     char* s;
     char *remoteName, *localName;
@@ -2445,7 +2695,7 @@ static void CL_WarmPlayers(void) {
     CL_WarmModel(Cvar_VariableString("cg_forceEnemyModel"));
     CL_WarmModel(Cvar_VariableString("cg_forceTeamModel"));
     for (i = 0; i < MAX_CLIENTS; i++) {
-        info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_PLAYERS + i];
+        info = cl.gameState.stringData + cl.gameState.stringOffsets[CL_PlayerConfigstringBase() + i];
         if (!info[0]) {
             continue;
         }
@@ -2461,6 +2711,64 @@ static unsigned long long CL_ConnectSteamID(void) {
         steamId = strtoull(cl_steamId->string, NULL, 10);
     }
     return steamId;
+}
+
+static qboolean CL_Q3ADamagePlumsEnabled(void) {
+    return Com_ParseWeaponStringToMask(Cvar_VariableString("cg_damagePlum")) != 0;
+}
+
+static qboolean CL_UpdateQ3AGuid(void) {
+    uint64_t steamId = Steam_ClientSteamID();
+    char source[64];
+    char guid[33];
+
+    if (!steamId || steamId == clc.q3aGuidSteamId) {
+        return qfalse;
+    }
+
+    Com_sprintf(source, sizeof(source), "iqz-q3a-guid-v1:%llu", (unsigned long long)steamId);
+    Com_MD5Buffer(source, (unsigned)strlen(source), guid);
+    Cvar_Set("cl_guid", guid);
+    clc.q3aGuidSteamId = steamId;
+    return qtrue;
+}
+
+static void CL_Q3AUserinfo(char info[MAX_INFO_STRING]) {
+    const char* guid;
+
+    CL_UpdateQ3AGuid();
+    guid = clc.q3aGuidSteamId ? Cvar_VariableString("cl_guid") : "";
+    Q_strncpyz(info, Cvar_InfoString(CVAR_USERINFO), MAX_INFO_STRING);
+    Info_RemoveKey(info, "steam");
+    Info_RemoveKey(info, "ioqlp");
+    Info_SetValueForKey(info, "cl_guid", guid);
+    if (*guid && !*Info_ValueForKey(info, "cl_guid")) {
+        Com_Error(ERR_DROP, "Q3A userinfo is too long to include cl_guid.");
+    }
+    Info_SetValueForKey(info, "osp_client", Cvar_VariableString("osp_client"));
+    clc.q3aSentDamagePlums = CL_Q3ADamagePlumsEnabled();
+    clc.q3aSentDamagePlumsWeapons = Cvar_VariableIntegerValue("cg_damagePlumsWeapons");
+    Info_SetValueForKey(info, "cg_damagePlums", clc.q3aSentDamagePlums ? "1" : "0");
+    Info_SetValueForKey(info, "cg_damagePlumsWeapons", va("%d", clc.q3aSentDamagePlumsWeapons));
+}
+
+static void CL_SwitchConnectProtocol(int protocol, connstate_t state) {
+    clc.protocol = protocol;
+    clc.state = state;
+    clc.legacyChallengeRequested = protocol == Q3A_PROTOCOL_VERSION && state == CA_CONNECTING;
+    clc.connectTime = cls.realtime - RETRANSMIT_TIMEOUT;
+    clc.connectPacketCount = 0;
+    clc.serverMessage[0] = '\0';
+
+    if (protocol == Q3A_MODERN_PROTOCOL_VERSION && state == CA_CONNECTING) {
+        Com_RandomBytes((byte*)&clc.clientChallenge, sizeof(clc.clientChallenge));
+        clc.clientChallenge &= INT_MAX;
+        if (!clc.clientChallenge) {
+            clc.clientChallenge = 1;
+        }
+    }
+
+    Com_Printf("Trying protocol %d for %s\n", protocol, NET_AdrToStringwPort(clc.serverAddress));
 }
 
 void CL_CheckForResend(void) {
@@ -2480,6 +2788,22 @@ void CL_CheckForResend(void) {
         return;
     }
 
+    if (clc.autoProtocol) {
+        if (!CL_UsesQ3A() && clc.connectPacketCount >= (clc.state == CA_CONNECTING ? 1 : 3)) {
+            CL_SwitchConnectProtocol(Q3A_MODERN_PROTOCOL_VERSION, CA_CONNECTING);
+        } else if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION && clc.state == CA_CONNECTING &&
+                   clc.connectPacketCount >= 1) {
+            // Some 68 servers answer only the original, argument-free getchallenge.
+            CL_SwitchConnectProtocol(Q3A_PROTOCOL_VERSION, CA_CONNECTING);
+        } else if (clc.protocol == Q3A_PROTOCOL_VERSION && clc.state == CA_CHALLENGING &&
+                   !clc.legacyChallengeRequested && clc.connectPacketCount >= 2) {
+            CL_SwitchConnectProtocol(Q3A_PROTOCOL_VERSION, CA_CONNECTING);
+        } else if (CL_UsesQ3A() && clc.connectPacketCount >= 6) {
+            Com_Error(ERR_SERVERDISCONNECT, "No response from server on protocol %d.", clc.protocol);
+            return;
+        }
+    }
+
     clc.connectTime = cls.realtime;
     clc.connectPacketCount++;
 
@@ -2487,9 +2811,19 @@ void CL_CheckForResend(void) {
         case CA_CONNECTING:
         {
             byte payload[13 + 8 + 504];
-            unsigned long long steamId = CL_ConnectSteamID();
+            unsigned long long steamId;
             int ticketLen;
 
+            if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION) {
+                NET_OutOfBandPrint(NS_CLIENT, clc.serverAddress, "getchallenge %d Quake3Arena", clc.clientChallenge);
+                break;
+            }
+            if (CL_UsesQ3A()) {
+                NET_OutOfBandPrint(NS_CLIENT, clc.serverAddress, "getchallenge");
+                break;
+            }
+
+            steamId = CL_ConnectSteamID();
             Com_Memcpy(payload,      "getchallenge ", 13);
             Com_Memcpy(payload + 13, &steamId, 8);
 
@@ -2505,12 +2839,29 @@ void CL_CheckForResend(void) {
         case CA_CHALLENGING:
             port = Cvar_VariableValue("net_qport");
 
-            Q_strncpyz(info, Cvar_InfoString(CVAR_USERINFO), sizeof(info));
+            if (CL_UsesQ3A()) {
+                CL_Q3AUserinfo(info);
+            } else {
+                Q_strncpyz(info, Cvar_InfoString(CVAR_USERINFO), sizeof(info));
+            }
 
-            Info_SetValueForKey(info, "protocol", va("%i", com_protocol->integer));
+            if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION) {
+                Info_RemoveKey(info, "xp_name");
+                Info_RemoveKey(info, "xp_country");
+                Info_SetValueForKey(info, "client", PRODUCT_VERSION);
+            }
+            Info_SetValueForKey(info, "protocol", va("%i", CL_UsesQ3A() ? clc.protocol : com_protocol->integer));
             Info_SetValueForKey(info, "qport", va("%i", port));
             Info_SetValueForKey(info, "challenge", va("%i", clc.challenge));
-            if (IOQL_BUILD_KEY[0]) {
+            if (CL_UsesQ3A() &&
+                ((clc.protocol == Q3A_MODERN_PROTOCOL_VERSION &&
+                  (strlen(info) > MAX_INFO_STRING - 13 || !*Info_ValueForKey(info, "client"))) ||
+                 !*Info_ValueForKey(info, "protocol") || !*Info_ValueForKey(info, "qport") ||
+                 !*Info_ValueForKey(info, "challenge"))) {
+                Com_Error(ERR_DROP, "Userinfo is too long for protocol %d.", clc.protocol);
+                return;
+            }
+            if (!CL_UsesQ3A() && IOQL_BUILD_KEY[0]) {
                 char proof[OFFICIAL_PROOF_SIZE];
 
                 Com_OfficialProof(IOQL_BUILD_KEY, clc.challenge, CL_ConnectSteamID(), proof, sizeof(proof));
@@ -2783,7 +3134,8 @@ static void CL_RedirectPacket(netadr_t from, msg_t* msg) {
     const char* to = Cmd_Argv(2);
     netadr_t adr;
 
-    if (!cl_followRedirect->integer || clc.state != CA_CHALLENGING || !NET_CompareAdr(from, clc.serverAddress) ||
+    if (CL_UsesQ3A() ||
+        !cl_followRedirect->integer || clc.state != CA_CHALLENGING || !NET_CompareAdr(from, clc.serverAddress) ||
         Cmd_Argc() != 3 || atoi(Cmd_Argv(1)) != clc.challenge || !to[0] || clRedirectHops >= CL_MAX_REDIRECTS ||
         (clRedirectPending && !clRedirectWaiting)) {
         return;
@@ -2836,6 +3188,91 @@ static void CL_FullRedirect_f(void) {
     }
 }
 
+static qboolean CL_ParseConnectNumber(const char* value, int* number) {
+    char* end;
+    long result;
+
+    errno = 0;
+    result = strtol(value, &end, 10);
+    if (end == value || *end || errno == ERANGE || result < INT_MIN || result > INT_MAX) {
+        return qfalse;
+    }
+    *number = (int)result;
+    return qtrue;
+}
+
+static qboolean CL_MatchConnectMessage(const char* message, const char* expected) {
+    int len = (int)strlen(expected);
+
+    if (Q_stricmpn(message, expected, len)) {
+        return qfalse;
+    }
+    message += len;
+    while (*message && (unsigned char)*message <= ' ') {
+        message++;
+    }
+    return !*message;
+}
+
+static qboolean CL_IsConnectDenial(const char* message) {
+    static const char* const prefixes[] = {
+        "Invalid password", "Password required", "You are banned", "Server is full",
+        "Server is for LAN clients only", "No Steam auth token", "Auth token too large",
+        "Steam ID mismatch", "Failed to verify Steam auth token"
+    };
+    int i;
+
+    for (i = 0; i < ARRAY_LEN(prefixes); i++) {
+        if (!Q_stricmpn(message, prefixes[i], strlen(prefixes[i]))) {
+            return qtrue;
+        }
+    }
+    return qfalse;
+}
+
+static qboolean CL_HandleProtocolRejection(const char* message) {
+    static const int q3aProtocols[] = {Q3A_PROTOCOL_VERSION, Q3A_MODERN_PROTOCOL_VERSION};
+    int i;
+
+    if (!clc.autoProtocol) {
+        return qfalse;
+    }
+    if (CL_UsesQ3A()) {
+        if ((clc.state == CA_CONNECTING &&
+             (CL_MatchConnectMessage(message, "No Steam auth token.") ||
+              CL_MatchConnectMessage(message, "Auth token too large."))) ||
+            (clc.state == CA_CHALLENGING &&
+             (CL_MatchConnectMessage(message, va("Server uses protocol version %d.", PROTOCOL_VERSION)) ||
+              CL_MatchConnectMessage(message, va("Server uses protocol version %d (yours is %d).",
+                                                  PROTOCOL_VERSION, clc.protocol))))) {
+            clc.autoProtocol = qfalse;
+            CL_SwitchConnectProtocol(PROTOCOL_VERSION, CA_CONNECTING);
+            return qtrue;
+        }
+        return qfalse;
+    }
+    if (clc.state == CA_CONNECTING &&
+        CL_MatchConnectMessage(message, "Game mismatch: This is a Quake3Arena server")) {
+        CL_SwitchConnectProtocol(Q3A_MODERN_PROTOCOL_VERSION, CA_CONNECTING);
+        return qtrue;
+    }
+    if (clc.state != CA_CHALLENGING) {
+        return qfalse;
+    }
+    for (i = 0; i < ARRAY_LEN(q3aProtocols); i++) {
+        int protocol = q3aProtocols[i];
+
+        if (CL_MatchConnectMessage(message, va("Server uses protocol version %d.", protocol)) ||
+            CL_MatchConnectMessage(message, va("Server uses protocol version %d (yours is %d).",
+                                                protocol, com_protocol->integer))) {
+            // A legacy server checks the protocol before consuming the challenge.
+            CL_SwitchConnectProtocol(protocol, protocol == Q3A_PROTOCOL_VERSION ? CA_CHALLENGING : CA_CONNECTING);
+            return qtrue;
+        }
+    }
+    return qfalse;
+}
+
 void CL_ConnectionlessPacket(netadr_t from, msg_t* msg) {
     char* s;
     char* c;
@@ -2852,6 +3289,8 @@ void CL_ConnectionlessPacket(netadr_t from, msg_t* msg) {
     Com_DPrintf("CL packet %s: %s\n", NET_AdrToStringwPort(from), c);
 
     if (!Q_stricmp(c, "challengeResponse")) {
+        int challenge, echo, protocol;
+
         if (clc.state != CA_CONNECTING) {
             Com_DPrintf("Unwanted challenge response received. Ignored.\n");
             return;
@@ -2861,7 +3300,39 @@ void CL_ConnectionlessPacket(netadr_t from, msg_t* msg) {
             return;
         }
 
-        clc.challenge = atoi(Cmd_Argv(1));
+        if (clc.autoProtocol && !CL_UsesQ3A() && Cmd_Argc() == 4 &&
+            CL_ParseConnectNumber(Cmd_Argv(1), &challenge) &&
+            CL_ParseConnectNumber(Cmd_Argv(2), &echo) &&
+            CL_ParseConnectNumber(Cmd_Argv(3), &protocol) &&
+            (protocol == Q3A_PROTOCOL_VERSION || protocol == Q3A_MODERN_PROTOCOL_VERSION)) {
+            // The 91 request carried Steam auth data instead of a Q3A client challenge.
+            CL_SwitchConnectProtocol(Q3A_MODERN_PROTOCOL_VERSION, CA_CONNECTING);
+            return;
+        }
+        if (CL_UsesQ3A()) {
+            if (!CL_ParseConnectNumber(Cmd_Argv(1), &challenge)) {
+                return;
+            }
+            if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION ||
+                (clc.autoProtocol && clc.clientChallenge && Cmd_Argc() > 2)) {
+                protocol = Q3A_PROTOCOL_VERSION;
+                if (Cmd_Argc() > 2 &&
+                    (!CL_ParseConnectNumber(Cmd_Argv(2), &echo) || echo != clc.clientChallenge)) {
+                    return;
+                }
+                if (Cmd_Argc() > 3 && !CL_ParseConnectNumber(Cmd_Argv(3), &protocol)) {
+                    return;
+                }
+                if (Cmd_Argc() > 4 || (protocol != Q3A_MODERN_PROTOCOL_VERSION &&
+                    (!clc.autoProtocol || protocol != Q3A_PROTOCOL_VERSION))) {
+                    return;
+                }
+                clc.protocol = protocol;
+            }
+            clc.challenge = challenge;
+        } else {
+            clc.challenge = atoi(Cmd_Argv(1));
+        }
         clc.state = CA_CHALLENGING;
         clc.connectPacketCount = 0;
         clc.connectTime = -99999;
@@ -2871,6 +3342,8 @@ void CL_ConnectionlessPacket(netadr_t from, msg_t* msg) {
     }
 
     if (!Q_stricmp(c, "connectResponse")) {
+        int challenge, protocol;
+
         if (clc.state >= CA_CONNECTED) {
             Com_Printf("Dup connect received. Ignored.\n");
             return;
@@ -2884,8 +3357,21 @@ void CL_ConnectionlessPacket(netadr_t from, msg_t* msg) {
             return;
         }
 
+        if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION) {
+            protocol = Q3A_MODERN_PROTOCOL_VERSION;
+            if (Cmd_Argc() < 2 || Cmd_Argc() > 3 ||
+                !CL_ParseConnectNumber(Cmd_Argv(1), &challenge) || challenge != clc.challenge ||
+                (Cmd_Argc() == 3 && !CL_ParseConnectNumber(Cmd_Argv(2), &protocol)) ||
+                (protocol != Q3A_MODERN_PROTOCOL_VERSION &&
+                 (!clc.autoProtocol || protocol != Q3A_PROTOCOL_VERSION))) {
+                return;
+            }
+            clc.protocol = protocol;
+        }
+
         Netchan_Setup(NS_CLIENT, &clc.netchan, from, Cvar_VariableValue("net_qport"),
                       clc.challenge);
+        clc.netchan.challengeChecksum = clc.protocol == Q3A_MODERN_PROTOCOL_VERSION;
 
         clc.state = CA_CONNECTED;
         clc.lastPacketSentTime = -9999;
@@ -2930,6 +3416,20 @@ void CL_ConnectionlessPacket(netadr_t from, msg_t* msg) {
         if (NET_CompareAdr(from, clc.serverAddress) || NET_CompareAdr(from, cls.rconAddress)) {
             s = MSG_ReadString(msg);
 
+            if (NET_CompareAdr(from, clc.serverAddress)) {
+                if (CL_HandleProtocolRejection(s)) {
+                    return;
+                }
+                if (clc.autoProtocol && (clc.state == CA_CONNECTING || clc.state == CA_CHALLENGING) &&
+                    CL_IsConnectDenial(s)) {
+                    if (CL_UsesQ3A()) {
+                        Com_Error(ERR_SERVERDISCONNECT, "%s", s);
+                        return;
+                    }
+                    // Keep the 91 rejection and redirect path, and stop protocol probing.
+                    clc.autoProtocol = qfalse;
+                }
+            }
             Q_strncpyz(clc.serverMessage, s, sizeof(clc.serverMessage));
             Com_Printf("%s", s);
         }
@@ -3021,15 +3521,32 @@ qboolean CL_CheckPaused(void) {
 }
 
 void CL_CheckUserinfo(void) {
+    qboolean guidChanged;
+
     if (clc.state < CA_CONNECTED)
         return;
 
     if (CL_CheckPaused())
         return;
 
-    if (cvar_modifiedFlags & CVAR_USERINFO) {
+    guidChanged = CL_UsesQ3A() && CL_UpdateQ3AGuid();
+    if (guidChanged || (cvar_modifiedFlags & CVAR_USERINFO) ||
+        (CL_UsesQ3A() &&
+         (clc.q3aSentDamagePlums != CL_Q3ADamagePlumsEnabled() ||
+          clc.q3aSentDamagePlumsWeapons != Cvar_VariableIntegerValue("cg_damagePlumsWeapons")))) {
         cvar_modifiedFlags &= ~CVAR_USERINFO;
-        CL_AddReliableCommand(va("userinfo \"%s\"", Cvar_InfoString(CVAR_USERINFO)), qfalse);
+        if (CL_UsesQ3A()) {
+            char info[MAX_INFO_STRING];
+
+            CL_Q3AUserinfo(info);
+            if (strlen(info) > MAX_STRING_CHARS - sizeof("userinfo \"\"")) {
+                Com_Error(ERR_DROP, "Q3A userinfo update is too long.");
+                return;
+            }
+            CL_AddReliableCommand(va("userinfo \"%s\"", info), qfalse);
+        } else {
+            CL_AddReliableCommand(va("userinfo \"%s\"", Cvar_InfoString(CVAR_USERINFO)), qfalse);
+        }
     }
 }
 
@@ -3148,6 +3665,9 @@ void CL_Frame(int msec) {
 
     msec = CL_DemoFrameMsec(msec);
 
+#ifdef _WIN32
+    CL_PollQ3AHttp();
+#endif
 #ifdef USE_CURL
     if (clc.downloadCURLM) {
         CL_cURL_PerformDownload();
@@ -3208,7 +3728,7 @@ void CL_Frame(int msec) {
         }
     }
 
-    if (cl_autoRecordDemo->integer) {
+    if (cl_autoRecordDemo->integer && !CL_UsesQ3A()) {
         if (clc.state == CA_ACTIVE && !clc.demorecording && !clc.demoplaying && !cl.autoRecordStopped) {
             qtime_t now;
             char* nowString;
@@ -3506,6 +4026,9 @@ void CL_InitRef(void) {
     ri.FS_WriteFile = FS_WriteFile;
     ri.FS_FreeFileList = FS_FreeFileList;
     ri.FS_ListFiles = FS_ListFiles;
+    ri.FS_ListQLShaders = FS_ListQLShaders;
+    ri.FS_ReadQLShader = FS_ReadQLShader;
+    ri.FS_SetQLShaderImageSource = FS_SetQLShaderImageSource;
     ri.FS_FileIsInPAK = FS_FileIsInPAK;
     ri.FS_FileExists = FS_FileExists;
     ri.FS_ReadCacheFile = FS_ReadCacheFile;
@@ -3606,7 +4129,7 @@ void CL_Sayto_f(void) {
 
     clientNum = -1;
     for (i = 0; i < count; i++) {
-        info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_PLAYERS + i];
+        info = cl.gameState.stringData + cl.gameState.stringOffsets[CL_PlayerConfigstringBase() + i];
         Q_strncpyz(cleanName, Info_ValueForKey(info, "n"), sizeof(cleanName));
         Q_CleanStr(cleanName);
 
@@ -3916,6 +4439,7 @@ void CL_Init(void) {
     Cvar_Get("cl_viewAccel", "1.7", CVAR_ARCHIVE | CVAR_USERSAVE);
 
     cl_allowDownload = Cvar_Get("cl_allowDownload", "0", CVAR_ARCHIVE);
+    Cvar_Get("cl_q3aAllowDownload", "1", CVAR_ARCHIVE | CVAR_PROTECTED);
     cl_followRedirect = Cvar_Get("cl_followRedirect", "1", CVAR_ARCHIVE);
     cl_autoReconnect = Cvar_Get("cl_autoReconnect", "1", CVAR_ARCHIVE);
     Cvar_Get("cl_redirectButtons", "", CVAR_ROM);
@@ -3988,7 +4512,12 @@ void CL_Init(void) {
 
     Cvar_Get("password", "", CVAR_USERINFO);
     Cvar_Get("cg_predictItems", "1", CVAR_USERINFO | CVAR_ARCHIVE);
-    Cvar_Get("ioql", PRODUCT_VERSION, CVAR_USERINFO | CVAR_ROM);
+    Cvar_Get("cg_damagePlum", DAMAGE_PLUM_DEFAULT_WEAPONS, 0);
+    Cvar_SetDescription(Cvar_Get("cg_damagePlumsWeapons", "511", CVAR_ARCHIVE),
+                        "Weapon mask for damage numbers on Q3A servers (511 = all, 0 = none).");
+    Cvar_Get("qla", PRODUCT_VERSION, CVAR_USERINFO | CVAR_ROM | CVAR_NOTABCOMPLETE);
+    Cvar_Get("osp_client", "1008_QLA_" PRODUCT_VERSION, CVAR_ROM);
+    Cvar_Get("cl_guid", "", CVAR_ROM | CVAR_PROTECTED);
     CL_CrosshairInit();
 #ifdef PRODUCT_BUILD
     Cvar_Get("ioql_build", PRODUCT_BUILD, CVAR_ROM);
@@ -4092,7 +4621,7 @@ void CL_Shutdown(char* finalmsg, qboolean disconnect, qboolean quit) {
     CL_VoiceVolumesSave();
 
     if (disconnect)
-        CL_Disconnect(qtrue);
+        CL_Disconnect(!quit || !CL_UsesQ3A());
 
     CL_ClearMemory(qtrue);
     CL_Snd_Shutdown();

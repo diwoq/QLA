@@ -2281,6 +2281,7 @@ void R_PrefetchFinish(void) {
     r_prefetchList[0] = '\0';
 }
 
+#include "../renderercommon/tr_ql_image.h"
 image_t* R_FindImageFile(const char* name, imgType_t type, imgFlags_t flags) {
     image_t* image;
     int width, height;
@@ -2296,10 +2297,17 @@ image_t* R_FindImageFile(const char* name, imgType_t type, imgFlags_t flags) {
         return NULL;
     }
 
+    // Generated images already live in the renderer cache and have no PK3 source.
+    if (name[0] == '*') {
+        flags &= ~IMGFLAG_QL_SHADER;
+    } else if (r_qlShaderImages || R_UseQLInterfaceImage(name)) {
+        flags |= IMGFLAG_QL_SHADER;
+    }
+
     hash = generateHashValue(name);
 
     for (image = hashTable[hash]; image; image = image->next) {
-        if (!strcmp(name, image->imgName)) {
+        if (!strcmp(name, image->imgName) && !((flags ^ image->flags) & IMGFLAG_QL_SHADER)) {
             if (strcmp(name, "*white")) {
                 if (image->flags != flags) {
                     ri.Printf(PRINT_DEVELOPER, "WARNING: reused image %s with mixed flags (%i vs %i)\n", name, image->flags, flags);
@@ -2313,7 +2321,20 @@ image_t* R_FindImageFile(const char* name, imgType_t type, imgFlags_t flags) {
     {
         int64_t start = ri.Microseconds();
 
-        if (blur) {
+        if (flags & IMGFLAG_QL_SHADER) {
+            const char* imageName = name;
+
+            if (blur) {
+                Q_strncpyz(baseName, name, MIN((int)sizeof(baseName), (int)(blur - name) + 1));
+                imageName = baseName;
+            }
+            ri.FS_SetQLShaderImageSource(qtrue);
+            R_LoadImage(imageName, &pic, &width, &height, &picFormat, &picNumMips);
+            ri.FS_SetQLShaderImageSource(qfalse);
+            if (!pic) {
+                R_LoadImage(imageName, &pic, &width, &height, &picFormat, &picNumMips);
+            }
+        } else if (blur) {
             Q_strncpyz(baseName, name, MIN((int)sizeof(baseName), (int)(blur - name) + 1));
             R_LoadImage(baseName, &pic, &width, &height, &picFormat, &picNumMips);
         } else if (R_PrefetchTake(name, &pic, &width, &height)) {
@@ -2332,7 +2353,11 @@ image_t* R_FindImageFile(const char* name, imgType_t type, imgFlags_t flags) {
         picNumMips = 0;
         r_lastImageName[0] = '\0';
     }
-    R_PrefetchRecord();
+    if (flags & IMGFLAG_QL_SHADER) {
+        r_lastImageName[0] = '\0';
+    } else {
+        R_PrefetchRecord();
+    }
     r_imageCount++;
 
     checkFlagsTrue = IMGFLAG_PICMIP | IMGFLAG_MIPMAP | IMGFLAG_GENNORMALMAP;

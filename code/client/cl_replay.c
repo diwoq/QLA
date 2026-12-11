@@ -239,7 +239,7 @@ static void CL_ReplayStoreCommand(int seq, const char* text) {
 
 static qboolean CL_ReplayWanted(void) {
     return Cvar_VariableIntegerValue("cl_streamerMode") && cl_replaySeconds->integer > 0 && !com_demoWindowParent &&
-           !clc.demoplaying && clc.state >= CA_PRIMED;
+           !CL_UsesQ3A() && !clc.demoplaying && clc.state >= CA_PRIMED;
 }
 
 static void CL_ReplayStart(void) {

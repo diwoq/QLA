@@ -24,7 +24,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "tr_types.h"
 
-#define REF_API_VERSION 15
+#define REF_API_VERSION 16
 
 typedef struct {
     void (*Shutdown)(qboolean destroyWindow);
@@ -175,6 +175,9 @@ typedef struct {
     qboolean (*Sys_LowPhysicalMemory)(void);
     qboolean (*SleepMicroseconds)(int64_t usec);
     int (*Inflate)(void* dest, uint32_t* destLen, const void* src, uint32_t srcLen);
+    char** (*FS_ListQLShaders)(const char* extension, int* numfiles);
+    long (*FS_ReadQLShader)(const char* name, void** buf);
+    void (*FS_SetQLShaderImageSource)(qboolean enabled);
 } refimport_t;
 
 #ifdef USE_RENDERER_DLOPEN

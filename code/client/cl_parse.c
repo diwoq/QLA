@@ -291,6 +291,13 @@ void CL_SystemInfoChanged(void) {
         }
 
         if (!Q_stricmp(key, "fs_game")) {
+            if (CL_UsesQ3A()) {
+                if (*value && Q_stricmp(value, BASEGAME_DIR) && Q_stricmp(value, "osp")) {
+                    Com_Error(ERR_DROP, "Q3A mod '%s' is not supported", value);
+                }
+                // Classic OSP uses the baseq3-1 game ABI. Keep the local Q3A cgame and paths.
+                continue;
+            }
             if (FS_InvalidGameDir(value)) {
                 Com_Printf(S_COLOR_YELLOW "WARNING: Server sent invalid fs_game value %s\n", value);
                 continue;
@@ -318,16 +325,20 @@ void CL_SystemInfoChanged(void) {
     if (!gameSet && *Cvar_VariableString("fs_game")) {
         Cvar_Set("fs_game", "");
     }
-    cl_connectedToPureServer = Cvar_VariableValue("sv_pure");
+    cl_connectedToPureServer = CL_UsesQ3A()
+                             ? atoi(Info_ValueForKey(systemInfo, "sv_pure"))
+                             : Cvar_VariableValue("sv_pure");
 }
 
 static void CL_ParseServerInfo(void) {
     const char* serverInfo;
+    const char* downloadFlags;
 
     serverInfo = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
 
-    clc.sv_allowDownload = atoi(Info_ValueForKey(serverInfo,
-                                                 "sv_allowDownload"));
+    downloadFlags = Info_ValueForKey(serverInfo, "sv_allowDownload");
+    clc.sv_allowDownload = atoi(downloadFlags);
+    clc.sv_downloadFlagsKnown = *downloadFlags != '\0';
     Q_strncpyz(clc.sv_dlURL,
                Info_ValueForKey(serverInfo, "sv_dlURL"),
                sizeof(clc.sv_dlURL));
@@ -365,6 +376,13 @@ void CL_ParseGamestate(msg_t* msg) {
     int demoPos;
     qboolean restarted;
     qboolean workshop;
+
+    if (msg->q3a && clc.q3aDownloadCount) {
+        if (clc.q3aDownloadCommand) {
+            CL_AddReliableCommand("stopdl", qfalse);
+        }
+        CL_CancelQ3ADownloads();
+    }
 
     Con_Close();
 
@@ -416,6 +434,12 @@ void CL_ParseGamestate(msg_t* msg) {
 
     clc.clientNum = MSG_ReadLong(msg);
     clc.checksumFeed = MSG_ReadLong(msg);
+    if (msg->q3a) {
+        if (msg->readcount > msg->cursize || clc.clientNum < 0 || clc.clientNum >= MAX_CLIENTS) {
+            Com_Error(ERR_DROP, "Invalid Q3A gamestate footer");
+        }
+        Com_DPrintf("Parsed Q3A gamestate for client %d\n", clc.clientNum);
+    }
 
     Cvar_VariableStringBuffer("fs_game", oldGame, sizeof(oldGame));
 
@@ -433,10 +457,26 @@ void CL_ParseGamestate(msg_t* msg) {
 
     CL_ReplayGamestate();
 
-    workshop = CL_InitDownloads();
+    workshop = !msg->q3a && CL_InitDownloads();
 
     demoPos = CL_DemoSuspend();
-    restarted = FS_ConditionalRestart(clc.checksumFeed, qfalse);
+    if (msg->q3a) {
+        const char* serverInfo = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
+
+        FS_SetQ3AMap(Info_ValueForKey(serverInfo, "mapname"));
+        FS_SetQ3ASession(qtrue);
+        CL_ShutdownAll(qfalse);
+        CL_Snd_Shutdown();
+        FS_Restart(clc.checksumFeed);
+        if (CL_InitQ3ADownloads()) {
+            CL_DemoResume(demoPos);
+            return;
+        }
+        FS_RequireQ3AMap();
+        restarted = qfalse;
+    } else {
+        restarted = FS_ConditionalRestart(clc.checksumFeed, qfalse);
+    }
     CL_DemoResume(demoPos);
     if (restarted) {
         char* music;
@@ -453,13 +493,67 @@ void CL_ParseGamestate(msg_t* msg) {
 
     CL_WarmPlayersChanged();
 
-    CL_ExecGametypeConfig();
+    if (!msg->q3a) {
+        CL_ExecGametypeConfig();
+    }
 
     if (!workshop) {
         CL_DownloadsComplete();
     }
 
     Cvar_Set("cl_paused", "0");
+}
+
+static void CL_ParseQ3ADownload(msg_t* msg) {
+    uint16_t block = MSG_ReadShort(msg);
+    int size;
+    byte data[Q3A_MAX_MSGLEN];
+
+    if (block == 0 && clc.downloadBlock == 0) {
+        clc.downloadSize = MSG_ReadLong(msg);
+        if (clc.downloadSize < 0) {
+            Com_Error(ERR_DROP, "Q3A server download refused: %s", MSG_ReadString(msg));
+            return;
+        }
+        if (clc.downloadSize == 0 || clc.downloadSize > Q3A_MAX_DOWNLOAD_BYTES) {
+            Com_Error(ERR_DROP, "Invalid Q3A download size: %i", clc.downloadSize);
+            return;
+        }
+        Cvar_SetValue("cl_downloadSize", clc.downloadSize);
+    }
+    size = MSG_ReadShort(msg);
+    if (size < 0 || size > (int)sizeof(data)) {
+        Com_Error(ERR_DROP, "Invalid Q3A download block size: %i", size);
+        return;
+    }
+    MSG_ReadData(msg, data, size);
+    if (msg->readcount > msg->cursize) {
+        Com_Error(ERR_DROP, "Truncated Q3A download block");
+        return;
+    }
+    if (block != (uint16_t)clc.downloadBlock) {
+        return;
+    }
+    if (size > clc.downloadSize - clc.downloadCount ||
+        (!size && clc.downloadCount != clc.downloadSize)) {
+        Com_Error(ERR_DROP, "Q3A download does not match the advertised size");
+        return;
+    }
+    if (!clc.download) {
+        clc.download = FS_SV_FOpenFileWrite(clc.downloadTempName);
+    }
+    if (!clc.download || (size && FS_Write(data, size, clc.download) != size)) {
+        Com_Error(ERR_DROP, "Could not write Q3A download %s", clc.downloadName);
+        return;
+    }
+    CL_AddReliableCommand(va("nextdl %d", clc.downloadBlock++), qfalse);
+    clc.downloadCount += size;
+    Cvar_SetValue("cl_downloadCount", clc.downloadCount);
+    if (!size) {
+        FS_FCloseFile(clc.download);
+        clc.download = 0;
+        CL_FinishQ3ADownload(qtrue);
+    }
 }
 
 void CL_ParseDownload(msg_t* msg) {
@@ -574,7 +668,16 @@ static char* CL_ReadCommandString(msg_t* msg, int* key) {
 
     l = 0;
     hash = 0;
-    while ((c = MSG_ReadByte(msg)) != -1 && c != 0 && l < (int)sizeof(string) - 1) {
+    while ((c = MSG_ReadByte(msg)) != -1 && c != 0) {
+        if (l >= (int)sizeof(string) - 1) {
+            if (!msg->q3a) {
+                break;
+            }
+            continue;
+        }
+        if (msg->q3a && (c == '%' || c > 127)) {
+            c = '.';
+        }
         if (l < 32) {
             hash += (signed char)c * (119 + l);
         }
@@ -620,6 +723,9 @@ void CL_ParseServerMessage(msg_t* msg) {
     MSG_Bitstream(msg);
 
     clc.reliableAcknowledge = MSG_ReadLong(msg);
+    if (msg->q3a && (clc.reliableAcknowledge < 0 || clc.reliableAcknowledge > clc.reliableSequence)) {
+        Com_Error(ERR_DROP, "Invalid Q3A reliable acknowledgement");
+    }
     if (clc.reliableAcknowledge < clc.reliableSequence - MAX_RELIABLE_COMMANDS) {
         clc.reliableAcknowledge = clc.reliableSequence;
     }
@@ -661,7 +767,14 @@ void CL_ParseServerMessage(msg_t* msg) {
                 CL_ParseSnapshot(msg);
                 break;
             case svc_download:
-                CL_ParseDownload(msg);
+                if (msg->q3a) {
+                    if (!clc.q3aDownloadCommand || clc.reliableAcknowledge < clc.q3aDownloadCommand) {
+                        return;
+                    }
+                    CL_ParseQ3ADownload(msg);
+                } else {
+                    CL_ParseDownload(msg);
+                }
                 break;
         }
     }

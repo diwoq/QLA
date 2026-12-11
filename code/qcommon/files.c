@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "q_shared.h"
 #include "qcommon.h"
 #include "q_steam.h"
+#include "qfiles.h"
 #include "unzip.h"
 
 #include <sys/stat.h>
@@ -36,6 +37,7 @@ typedef struct fileInPack_s {
 	unsigned long len;
 	unsigned long offset;
 	unsigned long csize;
+	qboolean q3aMap;
 	struct fileInPack_s* next;
 } fileInPack_t;
 
@@ -51,6 +53,10 @@ typedef struct {
 	int referenced;
 	unsigned long long workshopId;
 	qboolean engine;
+	qboolean q3aLocalInterface;
+	qboolean q3aMaps;
+	qboolean q3aExternal;
+	qboolean q3aContent;
 	int hashSize;
 	fileInPack_t** hashTable;
 	fileInPack_t* buildBuffer;
@@ -88,6 +94,46 @@ static int fs_loadStack;
 static int fs_packFiles = 0;
 
 static int fs_checksumFeed;
+static qboolean fs_q3aSession;
+static char fs_q3aMap[MAX_QPATH];
+static const pack_t* fs_q3aMapPak;
+static qboolean fs_q3aMapOnDisk;
+
+static int FS_Q3APakIndex(const char* name, const char* suffix) {
+	if (!Q_stricmpn(name, "pak", 3) && name[3] >= '0' && name[3] <= '8' &&
+	    !Q_stricmp(name + 4, suffix)) {
+		return name[3] - '0';
+	}
+	return -1;
+}
+
+static qboolean FS_IsQ3AStockPak(const pack_t* pack) {
+	return pack && !Q_stricmp(pack->pakGamename, BASEGAME_DIR) &&
+	       FS_Q3APakIndex(pack->pakBasename, "") >= 0;
+}
+
+static qboolean FS_IsQ3AGamePak(const pack_t* pack) {
+	return pack && (pack->q3aContent || FS_IsQ3AStockPak(pack));
+}
+
+static qboolean FS_Q3AOnlyAsset(const char* path, const char* extension) {
+	if (!fs_q3aSession) {
+		return qfalse;
+	}
+	if (*extension == '.') {
+		extension++;
+	}
+	return (!Q_stricmpn(path, "maps", 4) && (!path[4] || path[4] == '/' || path[4] == '\\')) ||
+	       (!Q_stricmpn(path, "scripts", 7) && (!path[7] || path[7] == '/' || path[7] == '\\') &&
+	        (!Q_stricmp(extension, "shader") || !Q_stricmp(extension, "shaderx") ||
+	         !Q_stricmp(extension, "shaderx2") || !Q_stricmp(extension, "mtr")));
+}
+
+static qboolean fs_qlShaderImageSource;
+
+void FS_SetQLShaderImageSource(qboolean enabled) {
+	fs_qlShaderImageSource = enabled;
+}
 
 #define IOBIN_PAKNAME  "iobin"
 #define IOBIN_FILENAME "iobin.pk3"
@@ -147,6 +193,30 @@ static int fs_uiBinChecksum;
 static int fs_cgameBinChecksum;
 static int fs_qagameBinChecksum;
 
+qboolean FS_SetQ3ASession(qboolean active) {
+	int i;
+
+	if (fs_q3aSession == active) {
+		return qfalse;
+	}
+	fs_q3aSession = active;
+	fs_qlShaderImageSource = qfalse;
+	if (!active) {
+		// The client will rebuild the normal search paths after clearing pure.
+		fs_reordered = qfalse;
+		fs_q3aMap[0] = '\0';
+		fs_q3aMapPak = NULL;
+		for (i = 0; i < ARRAY_LEN(fs_serverPakNames); i++) {
+			if (fs_serverPakNames[i]) {
+				Z_Free(fs_serverPakNames[i]);
+				fs_serverPakNames[i] = NULL;
+			}
+		}
+		fs_uiBinChecksum = fs_cgameBinChecksum = fs_qagameBinChecksum = 0;
+	}
+	return qtrue;
+}
+
 #ifdef FS_MISSING
 FILE* missingFiles = NULL;
 #endif
@@ -178,6 +248,52 @@ qboolean FS_PakIsPure(pack_t* pack) {
 		return qfalse;
 	}
 	return qtrue;
+}
+
+static qboolean FS_Q3APureInterface(const pack_t* pack, const char* path) {
+	static const char* const roots[] = {"ui", "fonts", "menu", "gfx/2d", "gfx/hud", "sound/feedback"};
+	int i;
+
+	if (!pack->q3aLocalInterface) {
+		return qfalse;
+	}
+	if (!Q_stricmp(path, "models/gibs/sphere.md3") || !Q_stricmp(path, "sound/world/bell_01.ogg") ||
+	    !Q_stricmp(path, "sound/misc/chaching.ogg") || !Q_stricmp(path, "sound/pure3/grapple/dink.wav")) {
+		return qtrue;
+	}
+	for (i = 0; i < ARRAY_LEN(roots); i++) {
+		size_t len = strlen(roots[i]);
+		if (!Q_stricmpn(path, roots[i], len) && (!path[len] || path[len] == '/' || path[len] == '\\')) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+static qboolean FS_PakAllowsRead(pack_t* pack, const char* path) {
+	if (fs_q3aSession) {
+		if (FS_IsQ3AGamePak(pack)) {
+			return FS_PakIsPure(pack);
+		}
+		if (fs_numServerPaks) {
+			return FS_Q3APureInterface(pack, path);
+		}
+		if (!pack->q3aLocalInterface && (pack->q3aMaps || pack->q3aExternal)) {
+			return qfalse;
+		}
+	}
+	return FS_PakIsPure(pack);
+}
+
+static qboolean FS_Q3APakReferenced(int checksum) {
+	int i;
+
+	for (i = 0; i < fs_numServerReferencedPaks; i++) {
+		if (fs_serverReferencedPaks[i] == checksum) {
+			return qtrue;
+		}
+	}
+	return qfalse;
 }
 
 int FS_LoadStack(void) {
@@ -829,9 +945,24 @@ long FS_FOpenFileReadDir(const char* filename, searchpath_t* search, fileHandle_
 		return -1;
 	}
 
+	if (fs_q3aSession && FS_Q3AOnlyAsset(filename, COM_GetExtension(filename)) &&
+	    !(unpure && search->pack && search->pack->q3aLocalInterface &&
+	      !Q_stricmpn(filename, "scripts/", 8))) {
+		if (!FS_IsQ3AGamePak(search->pack) || (!unpure && !FS_PakIsPure(search->pack)) ||
+		    (fs_q3aMapPak && !FS_FilenameCompare(filename, fs_q3aMap) && search->pack != fs_q3aMapPak)) {
+			if (file) {
+				*file = 0;
+			}
+			return -1;
+		}
+	}
+
 	if (file == NULL) {
 
 		if (search->pack) {
+			if (fs_q3aSession && !unpure && !FS_PakAllowsRead(search->pack, filename)) {
+				return 0;
+			}
 			hash = FS_HashFileName(filename, search->pack->hashSize);
 
 			if (search->pack->hashTable[hash]) {
@@ -877,7 +1008,7 @@ long FS_FOpenFileReadDir(const char* filename, searchpath_t* search, fileHandle_
 		hash = FS_HashFileName(filename, search->pack->hashSize);
 
 		if (search->pack->hashTable[hash]) {
-			if (!unpure && !FS_PakIsPure(search->pack)) {
+			if (!unpure && !FS_PakAllowsRead(search->pack, filename)) {
 				*file = 0;
 				return -1;
 			}
@@ -1618,7 +1749,50 @@ static long FS_WebPak_ReadFile(const char* name, void** buffer) {
 }
 
 long FS_ReadFile(const char* qpath, void** buffer) {
+	if (fs_q3aSession && fs_qlShaderImageSource && qpath) {
+		const char* ext = COM_GetExtension(qpath);
+
+		if (!Q_stricmp(ext, "tga") || !Q_stricmp(ext, "png") || !Q_stricmp(ext, "jpg") ||
+		    !Q_stricmp(ext, "jpeg") || !Q_stricmp(ext, "dds") || !Q_stricmp(ext, "bmp") ||
+		    !Q_stricmp(ext, "pcx")) {
+			searchpath_t* search;
+
+			for (search = fs_searchpaths; search; search = search->next) {
+				if (search->pack && search->pack->q3aLocalInterface) {
+					long length = FS_ReadFileDir(qpath, search, qtrue, buffer);
+					if (length > 0) {
+						return length;
+					}
+					if (buffer && *buffer) {
+						FS_FreeFile(*buffer);
+					}
+				}
+			}
+			if (buffer) {
+				*buffer = NULL;
+			}
+			return -1;
+		}
+	}
 	return FS_ReadFileDir(qpath, NULL, qfalse, buffer);
+}
+
+long FS_ReadQLShader(const char* qpath, void** buffer) {
+	searchpath_t* search;
+
+	*buffer = NULL;
+	if (!FS_Q3AOnlyAsset(qpath, COM_GetExtension(qpath)) || Q_stricmpn(qpath, "scripts/", 8)) {
+		return -1;
+	}
+	for (search = fs_searchpaths; search; search = search->next) {
+		if (search->pack && search->pack->q3aLocalInterface) {
+			long length = FS_ReadFileDir(qpath, search, qtrue, buffer);
+			if (length >= 0) {
+				return length;
+			}
+		}
+	}
+	return -1;
 }
 
 void FS_FreeFile(void* buffer) {
@@ -1845,6 +2019,21 @@ void FS_WriteFile(const char* qpath, const void* buffer, int size) {
 	FS_FCloseFile(f);
 }
 
+static qboolean FS_IsQ3ABspEntry(unzFile zip, const char* name, unsigned long size) {
+	int header[2];
+	int bytes;
+
+	if (size < BSP_HEADER_SIZE(Q3A_HEADER_LUMPS) || Q_stricmpn(name, "maps", 4) ||
+	    (name[4] != '/' && name[4] != '\\') ||
+	    !FS_IsExt(name, ".bsp", strlen(name)) || unzOpenCurrentFile(zip) != UNZ_OK) {
+		return qfalse;
+	}
+	bytes = unzReadCurrentFile(zip, header, sizeof(header));
+	unzCloseCurrentFile(zip);
+	return bytes == sizeof(header) && LittleLong(header[0]) == BSP_IDENT &&
+	       LittleLong(header[1]) == Q3A_BSP_VERSION;
+}
+
 static pack_t* FS_LoadZipFile(const char* zipfile, const char* basename) {
 	fileInPack_t* buildBuffer;
 	pack_t* pack;
@@ -1923,6 +2112,10 @@ static pack_t* FS_LoadZipFile(const char* zipfile, const char* basename) {
 		buildBuffer[i].pos = unzGetOffset(uf);
 		buildBuffer[i].len = file_info.uncompressed_size;
 		buildBuffer[i].csize = file_info.compressed_size;
+		if (fs_q3aSession && FS_IsQ3ABspEntry(uf, filename_inzip, file_info.uncompressed_size)) {
+			buildBuffer[i].q3aMap = qtrue;
+			pack->q3aMaps = qtrue;
+		}
 		if (unzGetCurrentFileOffset(uf, &buildBuffer[i].offset) != UNZ_OK) {
 			buildBuffer[i].offset = 0;
 		}
@@ -1967,6 +2160,60 @@ qboolean FS_CompareZipChecksum(const char* zipfile) {
 	}
 
 	return qfalse;
+}
+
+qboolean FS_Q3ACommitDownload(const char* tempName, const char* localName, int checksum) {
+	char tempPath[MAX_OSPATH], localPath[MAX_OSPATH];
+	byte buffer[16384];
+	size_t expanded = 0;
+	pack_t* pak;
+	int i;
+	qboolean valid = qfalse;
+
+	if (Com_sprintf(tempPath, sizeof(tempPath), "%s/%s", fs_homepath->string, tempName) >= sizeof(tempPath) ||
+	    Com_sprintf(localPath, sizeof(localPath), "%s/%s", fs_homepath->string, localName) >= sizeof(localPath)) {
+		return qfalse;
+	}
+	pak = FS_LoadZipFile(tempPath, "");
+	if (!pak) {
+		return qfalse;
+	}
+	if (pak->numfiles && pak->checksum == checksum) {
+		valid = qtrue;
+		// The package checksum covers the ZIP directory CRCs. Verify the actual entries too.
+		for (i = 0; i < pak->numfiles && valid; i++) {
+			const fileInPack_t* entry = &pak->buildBuffer[i];
+			unsigned long remaining = entry->len;
+
+			if (entry->len > (size_t)Q3A_MAX_DOWNLOAD_BYTES * 4 - expanded ||
+			    unzSetCurrentFileInfoPosition(pak->handle, entry->pos) != UNZ_OK ||
+			    unzOpenCurrentFile(pak->handle) != UNZ_OK) {
+				valid = qfalse;
+				break;
+			}
+			expanded += entry->len;
+			while (remaining) {
+				unsigned int chunk = MIN(remaining, sizeof(buffer));
+				if (unzReadCurrentFile(pak->handle, buffer, chunk) != (int)chunk) {
+					valid = qfalse;
+					break;
+				}
+				remaining -= chunk;
+			}
+			if (unzCloseCurrentFile(pak->handle) != UNZ_OK) {
+				valid = qfalse;
+			}
+		}
+	}
+	FS_FreePak(pak);
+	if (!valid) {
+		return qfalse;
+	}
+	// Target names include the expected checksum and are confined to the Q3A cache.
+	if (FS_FileInPathExists(localPath)) {
+		FS_Remove(localPath);
+	}
+	return rename(tempPath, localPath) == 0;
 }
 
 #define MAX_FOUND_FILES 0x1000
@@ -2045,8 +2292,11 @@ char** FS_ListFilteredFiles(const char* path, const char* extension, char* filte
 	FS_ReturnPath(path, zpath, &pathDepth);
 
 	for (search = fs_searchpaths; search; search = search->next) {
+		if (FS_Q3AOnlyAsset(path, extension) && !FS_IsQ3AGamePak(search->pack)) {
+			continue;
+		}
 		if (search->pack) {
-			if (!FS_PakIsPure(search->pack)) {
+			if (!FS_PakAllowsRead(search->pack, path)) {
 				continue;
 			}
 
@@ -2121,6 +2371,41 @@ char** FS_ListFilteredFiles(const char* path, const char* extension, char* filte
 
 char** FS_ListFiles(const char* path, const char* extension, int* numfiles) {
 	return FS_ListFilteredFiles(path, extension, NULL, numfiles, qfalse);
+}
+
+char** FS_ListQLShaders(const char* extension, int* numfiles) {
+	char* list[MAX_FOUND_FILES];
+	char** result;
+	searchpath_t* search;
+	int count = 0;
+
+	*numfiles = 0;
+	if (!fs_q3aSession) {
+		return NULL;
+	}
+	for (search = fs_searchpaths; search; search = search->next) {
+		pack_t* pak = search->pack;
+		int i;
+
+		if (!pak || !pak->q3aLocalInterface) {
+			continue;
+		}
+		for (i = 0; i < pak->numfiles; i++) {
+			char* name = pak->buildBuffer[i].name;
+			if (!Q_stricmpn(name, "scripts/", 8) &&
+			    !strchr(name + 8, '/') && !Q_stricmp(COM_GetExtension(name), extension + 1)) {
+				count = FS_AddFileToList(name + 8, list, count);
+			}
+		}
+	}
+	if (!count) {
+		return NULL;
+	}
+	result = Z_Malloc((count + 1) * sizeof(*result));
+	Com_Memcpy(result, list, count * sizeof(*result));
+	result[count] = NULL;
+	*numfiles = count;
+	return result;
 }
 
 void FS_FreeFileList(char** list) {
@@ -2597,6 +2882,11 @@ void FS_AddGameDirectory(const char* path, const char* dir) {
 		}
 
 		if (pakwhich) {
+			if (!fs_q3aSession && !Q_stricmp(dir, BASEGAME_DIR) &&
+			    FS_Q3APakIndex(pakfiles[pakfilesi], ".pk3") >= 0) {
+				pakfilesi++;
+				continue;
+			}
 			if (!Q_stricmp(pakfiles[pakfilesi], IOBIN_FILENAME) && !FS_IsEngineDirectory(path, dir)) {
 				Com_DPrintf("FS_AddGameDirectory: rejecting %s from non-canonical path '%s'\n",
 				            pakfiles[pakfilesi], path);
@@ -2612,8 +2902,10 @@ void FS_AddGameDirectory(const char* path, const char* dir) {
 
 			Q_strncpyz(pak->pakPathname, curpath, sizeof(pak->pakPathname));
 			Q_strncpyz(pak->pakGamename, dir, sizeof(pak->pakGamename));
-			pak->engine = FS_IsEngineDirectory(path, dir) &&
-			              (FS_IsGamecodePak(pak->pakBasename) || !Q_stricmp(pak->pakBasename, ENGINE_CONTENT_PAKNAME));
+			qboolean engineDir = FS_IsEngineDirectory(path, dir);
+			qboolean engineContent = !Q_stricmp(pak->pakBasename, ENGINE_CONTENT_PAKNAME);
+			pak->engine = engineDir && (FS_IsGamecodePak(pak->pakBasename) || engineContent);
+			pak->q3aLocalInterface = engineDir && (engineContent || !Q_stricmp(pak->pakBasename, "pak00"));
 
 			fs_packFiles += pak->numfiles;
 
@@ -2680,6 +2972,68 @@ static qboolean FS_IsReservedPakName(const char* name) {
 
 	base = base ? base + 1 : name;
 	return FS_IsGamecodePak(base) || !Q_stricmp(base, ENGINE_CONTENT_PAKNAME) || !Q_stricmp(base, "pak00");
+}
+
+static qboolean FS_Q3ADownloadableName(const char* name) {
+	const char* base = strchr(name, '/');
+	const char* p;
+
+	if (!base || ((base - name != 6 || Q_stricmpn(name, "baseq3", 6)) &&
+	              (base - name != 3 || Q_stricmpn(name, "osp", 3)))) {
+		return qfalse;
+	}
+	base++;
+	if (!*base || *base == '.' || strstr(base, "..") || FS_IsReservedPakName(name) ||
+	    FS_Q3APakIndex(base, "") >= 0 || !Q_stricmp(base, "bin") ||
+	    strlen(name) + sizeof(".pk3") > MAX_QPATH) {
+		return qfalse;
+	}
+	for (p = base; *p; p++) {
+		if (!(*p >= 'a' && *p <= 'z') && !(*p >= 'A' && *p <= 'Z') &&
+		    !(*p >= '0' && *p <= '9') && *p != '_' && *p != '-' && *p != '.') {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+int FS_Q3ABuildDownloads(q3aDownload_t* downloads, int capacity) {
+	int i, count = 0;
+
+	for (i = 0; i < fs_numServerReferencedPaks; i++) {
+		const char* name = fs_serverReferencedPakNames[i];
+		int checksum = fs_serverReferencedPaks[i];
+		const searchpath_t* search;
+		int j;
+
+		if (!FS_Q3ADownloadableName(name)) {
+			continue;
+		}
+		if (fs_numServerPaks) {
+			for (j = 0; j < fs_numServerPaks && fs_serverPaks[j] != checksum; j++) {}
+			if (j == fs_numServerPaks) {
+				continue;
+			}
+		}
+		for (search = fs_searchpaths; search; search = search->next) {
+			if (FS_IsQ3AGamePak(search->pack) && search->pack->checksum == checksum) {
+				break;
+			}
+		}
+		if (search) {
+			continue;
+		}
+		for (j = 0; j < count && downloads[j].checksum != checksum; j++) {}
+		if (j < count) {
+			continue;
+		}
+		if (count == capacity) {
+			return -1;
+		}
+		Com_sprintf(downloads[count].name, sizeof(downloads[count].name), "%s.pk3", name);
+		downloads[count++].checksum = checksum;
+	}
+	return count;
 }
 
 qboolean FS_ComparePaks(char* neededpaks, int len, qboolean dlstring) {
@@ -2820,17 +3174,179 @@ static void FS_ReorderPurePaks(void) {
 
 static void FS_AddWorkshop(void);
 
+static void FS_AddQ3APakDirectory(const char* root, qboolean explicitPath, qboolean cache) {
+	char** files;
+	int i, count;
+	const char* separator;
+
+	if (!*root) {
+		return;
+	}
+	separator = root[strlen(root) - 1] == '/' || root[strlen(root) - 1] == '\\' ? "" : "/";
+	files = Sys_ListFiles(root, ".pk3", NULL, &count, qfalse);
+	if (!files) {
+		return;
+	}
+	qsort(files, count, sizeof(*files), paksort);
+	for (i = 0; i < count; i++) {
+		char filename[MAX_OSPATH];
+		searchpath_t* search;
+		pack_t* pak;
+
+		if (!Q_stricmp(files[i], IOBIN_FILENAME) ||
+		    strlen(root) + strlen(separator) + strlen(files[i]) >= sizeof(filename)) {
+			continue;
+		}
+		Com_sprintf(filename, sizeof(filename), "%s%s%s", root, separator, files[i]);
+		for (search = fs_searchpaths; search; search = search->next) {
+			if (search->pack && !FS_FilenameCompare(search->pack->pakFilename, filename)) {
+				break;
+			}
+		}
+		if (search) {
+			pak = search->pack;
+		} else {
+			pak = FS_LoadZipFile(filename, files[i]);
+			if (!pak) {
+				continue;
+			}
+			if (cache && !FS_Q3APakReferenced(pak->checksum) && !(fs_numServerPaks && FS_PakIsPure(pak))) {
+				FS_FreePak(pak);
+				continue;
+			}
+			Q_strncpyz(pak->pakPathname, root, sizeof(pak->pakPathname));
+			Q_strncpyz(pak->pakGamename, BASEGAME_DIR, sizeof(pak->pakGamename));
+			pak->q3aExternal = qtrue;
+			fs_packFiles += pak->numfiles;
+			search = Z_Malloc(sizeof(*search));
+			search->pack = pak;
+			search->next = fs_searchpaths;
+			fs_searchpaths = search;
+		}
+		if (!fs_numServerPaks && explicitPath && !pak->q3aMaps && !pak->q3aLocalInterface && !pak->engine) {
+			pak->q3aContent = qtrue;
+		}
+	}
+	Sys_FreeFileList(files);
+}
+
+void FS_SetQ3AMap(const char* mapName) {
+	if (!*mapName || mapName[0] == '/' || mapName[0] == '\\' || strchr(mapName, ':') ||
+	    strstr(mapName, "..") || strlen(mapName) + sizeof("maps/.bsp") > sizeof(fs_q3aMap)) {
+		Com_Error(ERR_DROP, "Invalid Q3A map name");
+		return;
+	}
+	Com_sprintf(fs_q3aMap, sizeof(fs_q3aMap), "maps/%s.bsp", mapName);
+}
+
+static void FS_SelectQ3AContent(void) {
+	searchpath_t** link;
+	searchpath_t* selected = NULL;
+
+	fs_q3aMapPak = NULL;
+	fs_q3aMapOnDisk = qfalse;
+	for (link = &fs_searchpaths; *link; link = &(*link)->next) {
+		pack_t* pak = (*link)->pack;
+		const fileInPack_t* entry;
+
+		if (!pak || pak->engine || pak->q3aLocalInterface) {
+			continue;
+		}
+		if (fs_numServerPaks ? FS_PakIsPure(pak) : FS_Q3APakReferenced(pak->checksum)) {
+			pak->q3aContent = qtrue;
+		}
+		if (!*fs_q3aMap || !pak->q3aMaps || selected) {
+			continue;
+		}
+		for (entry = pak->hashTable[FS_HashFileName(fs_q3aMap, pak->hashSize)]; entry; entry = entry->next) {
+			if (!entry->q3aMap || FS_FilenameCompare(entry->name, fs_q3aMap)) {
+				continue;
+			}
+			fs_q3aMapOnDisk = qtrue;
+			if (FS_PakIsPure(pak)) {
+				selected = *link;
+				fs_q3aMapPak = pak;
+				pak->q3aContent = qtrue;
+			}
+			break;
+		}
+	}
+
+	// Pure lookups keep the order advertised by the server.
+	if (!fs_numServerPaks) {
+		searchpath_t* custom = NULL;
+		searchpath_t** tail = &custom;
+
+		for (link = &fs_searchpaths; *link;) {
+			searchpath_t* search = *link;
+			if (search->pack && search->pack->q3aContent && !FS_IsQ3AStockPak(search->pack)) {
+				*link = search->next;
+				if (search != selected) {
+					*tail = search;
+					tail = &search->next;
+				}
+			} else {
+				link = &search->next;
+			}
+		}
+		*tail = fs_searchpaths;
+		fs_searchpaths = custom;
+		if (selected && !FS_IsQ3AStockPak(selected->pack)) {
+			selected->next = fs_searchpaths;
+			fs_searchpaths = selected;
+		}
+	}
+}
+
+void FS_RequireQ3AMap(void) {
+	if (!fs_q3aMapPak) {
+		if (fs_q3aMapOnDisk && fs_numServerPaks) {
+			Com_Error(ERR_DROP, "Q3A pure server: no approved PK3 for %s", fs_q3aMap);
+		}
+		Com_Error(ERR_DROP, "Q3A map %s not found in local BSP 46 PK3s (see fs_q3aPakPath)", fs_q3aMap);
+		return;
+	}
+	Com_DPrintf("Q3A map %s from %s\n", fs_q3aMap, fs_q3aMapPak->pakFilename);
+}
+
+static void FS_PrioritizeQ3APaks(void) {
+	searchpath_t* stock = NULL;
+	searchpath_t** tail = &stock;
+	int index;
+
+	// Preserve the normal precedence for copies of the same pack across roots.
+	for (index = 8; index >= 0; index--) {
+		searchpath_t** link = &fs_searchpaths;
+		while (*link) {
+			searchpath_t* search = *link;
+			if (FS_IsQ3AStockPak(search->pack) && FS_Q3APakIndex(search->pack->pakBasename, "") == index) {
+				*link = search->next;
+				*tail = search;
+				tail = &search->next;
+			} else {
+				link = &search->next;
+			}
+		}
+	}
+	*tail = fs_searchpaths;
+	fs_searchpaths = stock;
+}
+
 static void FS_Startup(const char* gameName) {
 	const char* homePath;
+	const cvar_t* q3aPakPath;
 
 	Com_Printf("----- FS_Startup -----\n");
 
 	fs_packFiles = 0;
+	Cvar_Get(Q3A_ASSETS_CVAR, "0", CVAR_ROM | CVAR_PROTECTED);
+	Cvar_Set(Q3A_ASSETS_CVAR, fs_q3aSession ? "1" : "0");
 
 	fs_debug = Cvar_Get("fs_debug", "0", 0);
 	fs_basepath = Cvar_Get("fs_basepath", Sys_DefaultInstallPath(), CVAR_INIT | CVAR_PROTECTED);
 	fs_basegame = Cvar_Get("fs_basegame", "", CVAR_INIT);
 	Cvar_Get("fs_skipWorkshop", "0", CVAR_INIT);
+	q3aPakPath = Cvar_Get("fs_q3aPakPath", "", CVAR_ARCHIVE | CVAR_PROTECTED);
 	homePath = Cvar_VariableString("com_homepath")[0] ? Sys_DefaultHomePath() : NULL;
 	if (!homePath || !homePath[0]) {
 		homePath = fs_basepath->string;
@@ -2862,7 +3378,9 @@ static void FS_Startup(const char* gameName) {
 
 	fs_steampath = Cvar_Get("fs_steampath", Sys_SteamPath(), CVAR_INIT | CVAR_PROTECTED);
 
-	FS_AddWorkshop();
+	if (!fs_q3aSession) {
+		FS_AddWorkshop();
+	}
 	if (fs_steampath->string[0]) {
 		FS_AddGameDirectory(fs_steampath->string, gameName);
 	}
@@ -2910,7 +3428,21 @@ static void FS_Startup(const char* gameName) {
 	Cmd_AddCommand("fdir", FS_NewDir_f);
 	Cmd_AddCommand("touchFile", FS_TouchFile_f);
 
+	if (fs_q3aSession) {
+		FS_AddQ3APakDirectory(fs_steampath->string, qfalse, qfalse);
+		FS_AddQ3APakDirectory(fs_basepath->string, qfalse, qfalse);
+#ifdef __APPLE__
+		FS_AddQ3APakDirectory(fs_apppath->string, qfalse, qfalse);
+#endif
+		FS_AddQ3APakDirectory(fs_homepath->string, qfalse, qfalse);
+		FS_AddQ3APakDirectory(q3aPakPath->string, qtrue, qfalse);
+		FS_AddQ3APakDirectory(va("%s/%s", fs_homepath->string, Q3A_DOWNLOAD_CACHE), qfalse, qtrue);
+		FS_PrioritizeQ3APaks();
+	}
 	FS_ReorderPurePaks();
+	if (fs_q3aSession) {
+		FS_SelectQ3AContent();
+	}
 
 	FS_Path_f();
 
@@ -3415,12 +3947,80 @@ static int FS_ModulePakPureChecksum(const pack_t* pack) {
 	return pack->pure_checksum;
 }
 
+static const pack_t* FS_Q3AModuleArchive(const char* filename) {
+	searchpath_t* search;
+
+	for (search = fs_searchpaths; search; search = search->next) {
+		if (FS_IsQ3AGamePak(search->pack) && FS_PakIsPure(search->pack) &&
+		    FS_FOpenFileReadDir(filename, search, NULL, qfalse, qfalse) > 0) {
+			return search->pack;
+		}
+	}
+	Com_Error(ERR_DROP, "Q3A pure server: no approved PK3 contains %s", filename);
+	return NULL;
+}
+
+static void FS_Q3APureChecksums(char* info, int size) {
+	const pack_t* cgame;
+	const pack_t* ui;
+	searchpath_t* search;
+	int checksums[MAX_INFO_VALUE / 2], count = 0, checksum = fs_checksumFeed;
+
+	if (!fs_numServerPaks) {
+		Com_Error(ERR_DROP, "Q3A pure server did not advertise any PK3 checksums");
+		return;
+	}
+
+	// Protocol 68 identifies these archives by their stock VM entry paths.
+	cgame = FS_Q3AModuleArchive("vm/cgame.qvm");
+	ui = FS_Q3AModuleArchive("vm/ui.qvm");
+	Com_sprintf(info, size, "%i %i @ ", cgame->pure_checksum, ui->pure_checksum);
+
+	for (search = fs_searchpaths; search; search = search->next) {
+		pack_t* pak = search->pack;
+		char token[16];
+		int i;
+
+		if (!FS_IsQ3AGamePak(pak) || !FS_PakIsPure(pak) || !(pak->referenced & FS_GENERAL_REF)) {
+			continue;
+		}
+		for (i = 0; i < count; i++) {
+			if (checksums[i] == pak->pure_checksum) {
+				break;
+			}
+		}
+		if (i < count) {
+			continue;
+		}
+		Com_sprintf(token, sizeof(token), "%i ", pak->pure_checksum);
+		// Leave room for "cp <serverId>" and the final folded checksum.
+		if (count == ARRAY_LEN(checksums) || strlen(info) + strlen(token) + 32 >= MAX_INFO_VALUE) {
+			Com_Error(ERR_DROP, "Q3A pure server: too many referenced PK3 checksums");
+			return;
+		}
+		checksums[count++] = pak->pure_checksum;
+		checksum ^= pak->pure_checksum;
+		Q_strcat(info, size, token);
+	}
+	if (!count) {
+		Com_Error(ERR_DROP, "Q3A pure server: no referenced game PK3s");
+		return;
+	}
+	Q_strcat(info, size, va("%i ", checksum ^ count));
+	Com_DPrintf("Q3A pure: cgame archive %s, UI archive %s, %d game PK3s\n",
+	            cgame->pakBasename, ui->pakBasename, count);
+}
+
 const char* FS_ReferencedPakPureChecksums(void) {
 	static char info[BIG_INFO_STRING];
 	searchpath_t* search;
 	int numPaks, checksum;
 
 	info[0] = 0;
+	if (fs_q3aSession) {
+		FS_Q3APureChecksums(info, sizeof(info));
+		return info;
+	}
 
 	for (search = fs_searchpaths; search; search = search->next) {
 		if (search->pack && (search->pack->referenced & (FS_QAGAME_REF | FS_CGAME_REF | FS_UI_REF))) {
@@ -3680,8 +4280,9 @@ qboolean FS_ExtractGamecode(const char* module, char* outOSPath) {
 	int hash;
 	void* buffer;
 	int fileLen;
+	qboolean isCgame = !Q_stricmp(module, "cgame") || !Q_stricmp(module, Q3A_CGAME_MODULE);
 
-	if (Q_stricmp(module, "ui") && Q_stricmp(module, "cgame") && Q_stricmp(module, "qagame")) {
+	if (!isCgame && Q_stricmp(module, "ui") && Q_stricmp(module, "qagame")) {
 		Com_Error(ERR_FATAL, "FS_ExtractGamecode: invalid module name '%s'.", module);
 	}
 
@@ -3717,7 +4318,7 @@ qboolean FS_ExtractGamecode(const char* module, char* outOSPath) {
 				FS_FCloseFile(handleIn);
 				if (Q_stricmp(module, "ui") == 0) {
 					fs_uiBinChecksum = checksum;
-				} else if (Q_stricmp(module, "cgame") == 0) {
+				} else if (isCgame) {
 					fs_cgameBinChecksum = checksum;
 				} else if (Q_stricmp(module, "qagame") == 0) {
 					fs_qagameBinChecksum = checksum;
@@ -3740,7 +4341,7 @@ qboolean FS_ExtractGamecode(const char* module, char* outOSPath) {
 				FS_FCloseFile(handleIn);
 				if (Q_stricmp(module, "ui") == 0) {
 					fs_uiBinChecksum = checksum;
-				} else if (Q_stricmp(module, "cgame") == 0) {
+				} else if (isCgame) {
 					fs_cgameBinChecksum = checksum;
 				} else if (Q_stricmp(module, "qagame") == 0) {
 					fs_qagameBinChecksum = checksum;
@@ -3768,7 +4369,7 @@ qboolean FS_ExtractGamecode(const char* module, char* outOSPath) {
 
 			if (Q_stricmp(module, "ui") == 0) {
 				fs_uiBinChecksum = checksum;
-			} else if (Q_stricmp(module, "cgame") == 0) {
+			} else if (isCgame) {
 				fs_cgameBinChecksum = checksum;
 			} else if (Q_stricmp(module, "qagame") == 0) {
 				fs_qagameBinChecksum = checksum;

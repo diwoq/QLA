@@ -1336,6 +1336,7 @@ void R_PrefetchFinish( void ) {
 	r_prefetchList[0] = '\0';
 }
 
+#include "../renderercommon/tr_ql_image.h"
 image_t	*R_FindImageFile( const char *name, imgFlags_t flags )
 {
 	image_t	*image;
@@ -1351,10 +1352,17 @@ image_t	*R_FindImageFile( const char *name, imgFlags_t flags )
 		return NULL;
 	}
 
+	// Generated images already live in the renderer cache and have no PK3 source.
+	if ( name[0] == '*' ) {
+		flags &= ~IMGFLAG_QL_SHADER;
+	} else if ( r_qlShaderImages || R_UseQLInterfaceImage( name ) ) {
+		flags |= IMGFLAG_QL_SHADER;
+	}
+
 	hash = generateHashValue( name );
 
 	for ( image = hashTable[ hash ]; image; image = image->next ) {
-		if ( !Q_stricmp( name, image->imgName ) ) {
+		if ( !Q_stricmp( name, image->imgName ) && !((flags ^ image->flags) & IMGFLAG_QL_SHADER) ) {
 			if ( strcmp( name, "*white" ) ) {
 				if ( image->flags != flags ) {
 					ri.Printf( PRINT_DEVELOPER, "WARNING: reused image %s with mixed flags (%i vs %i)\n", name, image->flags, flags );
@@ -1367,7 +1375,7 @@ image_t	*R_FindImageFile( const char *name, imgFlags_t flags )
 	if ( strrchr( name, '.' ) > name ) {
 		COM_StripExtension( name, strippedName, sizeof( strippedName ) );
 		for ( image = hashTable[ hash ]; image; image = image->next ) {
-			if ( !Q_stricmp( strippedName, image->imgName ) ) {
+			if ( !Q_stricmp( strippedName, image->imgName ) && !((flags ^ image->flags) & IMGFLAG_QL_SHADER) ) {
 					if ( image->flags != flags ) {
 						ri.Printf( PRINT_DEVELOPER, "WARNING: reused image %s with mixed flags (%i vs %i)\n", strippedName, image->flags, flags );
 					}
@@ -1380,7 +1388,20 @@ image_t	*R_FindImageFile( const char *name, imgFlags_t flags )
 	{
 		int64_t start = ri.Microseconds();
 
-		if ( blur ) {
+		if ( flags & IMGFLAG_QL_SHADER ) {
+			const char* imageName = name;
+
+			if ( blur ) {
+				Q_strncpyz( baseName, name, MIN( (int)sizeof( baseName ), (int)( blur - name ) + 1 ) );
+				imageName = baseName;
+			}
+			ri.FS_SetQLShaderImageSource( qtrue );
+			localName = R_LoadImage( imageName, &pic, &width, &height );
+			ri.FS_SetQLShaderImageSource( qfalse );
+			if ( !pic ) {
+				localName = R_LoadImage( imageName, &pic, &width, &height );
+			}
+		} else if ( blur ) {
 			Q_strncpyz( baseName, name, MIN( (int)sizeof( baseName ), (int)( blur - name ) + 1 ) );
 			localName = R_LoadImage( baseName, &pic, &width, &height );
 		} else if ( !R_PrefetchTake( name, &pic, &width, &height, &localName ) && !R_SideTake( name, &pic, &width, &height, &localName ) ) {
@@ -1395,7 +1416,11 @@ image_t	*R_FindImageFile( const char *name, imgFlags_t flags )
 		R_BlurImage( pic, &width, &height );
 		r_lastImageName[0] = '\0';
 	}
-	R_PrefetchRecord();
+	if ( flags & IMGFLAG_QL_SHADER ) {
+		r_lastImageName[0] = '\0';
+	} else {
+		R_PrefetchRecord();
+	}
 	r_imageCount++;
 
 	if ( tr.mapLoading && r_mapGreyScale->value > 0 ) {

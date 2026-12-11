@@ -933,6 +933,7 @@ void CL_WritePacket(void) {
     int packetNum;
     int oldPacketNum;
     int count, key;
+    qboolean q3a = CL_UsesQ3A();
 
     if (clc.demoplaying || clc.state == CA_CINEMATIC) {
         return;
@@ -941,7 +942,8 @@ void CL_WritePacket(void) {
     Com_Memset(&nullcmd, 0, sizeof(nullcmd));
     oldcmd = &nullcmd;
 
-    MSG_Init(&buf, data, sizeof(data));
+    MSG_Init(&buf, data, q3a ? Q3A_MAX_MSGLEN : sizeof(data));
+    buf.q3a = q3a;
 
     MSG_Bitstream(&buf);
     MSG_WriteLong(&buf, cl.serverId);
@@ -950,7 +952,9 @@ void CL_WritePacket(void) {
 
     MSG_WriteLong(&buf, clc.serverCommandSequence);
 
-    MSG_WriteByte(&buf, 0);
+    if (!q3a) {
+        MSG_WriteByte(&buf, 0);
+    }
 
     for (i = clc.reliableAcknowledge + 1; i <= clc.reliableSequence; i++) {
         MSG_WriteByte(&buf, clc_clientCommand);

@@ -1140,3 +1140,41 @@ char* Com_SkipTokens(char* s, int numTokens, char* sep) {
     else
         return s;
 }
+
+static const char* weaponFlagNames[] = {
+    "g",
+    "mg",
+    "sg",
+    "gl",
+    "rl",
+    "lg",
+    "rg",
+    "pg",
+    "bfg",
+    "gh",
+    "ng",
+    "pl",
+    "cg",
+    "hmg"
+};
+
+int Com_ParseWeaponStringToMask(char* string) {
+    const char* token;
+    int mask = 0;
+    int count;
+    int i;
+
+    for (count = 0; count < 16; count++) {
+        token = COM_ParseExt(&string, qtrue);
+        if (!token[0]) {
+            break;
+        }
+        for (i = 0; i < (int)ARRAY_LEN(weaponFlagNames); i++) {
+            if (weaponFlagNames[i] && !Q_stricmp(token, weaponFlagNames[i])) {
+                mask |= 1 << (i + 1);
+            }
+        }
+    }
+
+    return mask;
+}

@@ -578,14 +578,21 @@ void CM_LoadMap(const char* name, qboolean clientload, int* checksum) {
     last_checksum = LittleLong(Com_BlockChecksum(buf.i, length));
     *checksum = last_checksum;
 
-    if (length < (int)sizeof(dheader_t)) {
+    if (length < (int)BSP_HEADER_SIZE(0)) {
         Com_Error(ERR_DROP, "CM_LoadMap: %s is too short", name);
     }
-    header = *(dheader_t*)buf.i;
-    for (i = 0; i < sizeof(dheader_t) / 4; i++) {
+    const int bspVersion = LittleLong(((const dheader_t*)buf.i)->version);
+    const int headerLumps = bspVersion == Q3A_BSP_VERSION && clientload &&
+                            Cvar_VariableIntegerValue(Q3A_ASSETS_CVAR) ? Q3A_HEADER_LUMPS : HEADER_LUMPS;
+    const int headerSize = BSP_HEADER_SIZE(headerLumps);
+    if (length < headerSize) {
+        Com_Error(ERR_DROP, "CM_LoadMap: %s is too short", name);
+    }
+    Com_Memcpy(&header, buf.i, headerSize);
+    for (i = 0; i < headerSize / (int)sizeof(int); i++) {
         ((int*)&header)[i] = LittleLong(((int*)&header)[i]);
     }
-    for (i = 0; i < HEADER_LUMPS; i++) {
+    for (i = 0; i < headerLumps; i++) {
         const lump_t* l = &header.lumps[i];
 
         if (l->fileofs < 0 || l->filelen < 0 || l->fileofs > length || l->filelen > length - l->fileofs) {
@@ -593,7 +600,7 @@ void CM_LoadMap(const char* name, qboolean clientload, int* checksum) {
         }
     }
 
-    if (header.version != BSP_VERSION) {
+    if (header.version != BSP_VERSION && headerLumps != Q3A_HEADER_LUMPS) {
         Com_Error(ERR_DROP, "CM_LoadMap: %s has wrong version number (%i should be %i)", name, header.version, BSP_VERSION);
     }
 

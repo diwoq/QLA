@@ -84,10 +84,12 @@ vm_t* VM_Create(const char* module, intptr_t (*systemCalls)(intptr_t*)) {
     int i;
     int vmSlot = -1;
     vm_t* vm;
+    qboolean q3aCgame;
 
     if (!module || !module[0] || !systemCalls) {
         Com_Error(ERR_FATAL, "VM_Create: bad parms");
     }
+    q3aCgame = !Q_stricmp(module, Q3A_CGAME_MODULE);
 
     for (i = 0; i < MAX_VM; i++) {
         if (!Q_stricmp(vmTable[i].name, module)) {
@@ -115,11 +117,19 @@ vm_t* VM_Create(const char* module, intptr_t (*systemCalls)(intptr_t*)) {
     char* dllPath = vm_osPaths[vmSlot];
 
     if (!FS_ExtractGamecode(module, dllPath) || dllPath[0] == '\0') {
+        if (q3aCgame) {
+            VM_Free(vm);
+            Com_Error(ERR_DROP, "Q3A cgame module '%s' is missing from iobin.pk3", module);
+        }
         Com_Error(ERR_FATAL, "VM_Create: failed to extract game module '%s'", module);
     }
 
     vm->dllHandle = Sys_LoadGameDll(dllPath, &vm->entryPoint, VM_DllSyscall);
     if (!vm->dllHandle || !vm->entryPoint) {
+        if (q3aCgame) {
+            VM_Free(vm);
+            Com_Error(ERR_DROP, "Failed to load Q3A cgame DLL '%s'", dllPath);
+        }
         Com_Error(ERR_FATAL,
             "VM_Create: failed to load '%s'.\n"
             "Your antivirus may have quarantined this file, or a cloud-synced folder such as "

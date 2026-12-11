@@ -22,10 +22,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #ifndef __Q_SHARED_H
 #define __Q_SHARED_H
 
-#define PRODUCT_NAME            "ioquakelive"
+#define PRODUCT_NAME            "qla"
 #define BASEGAME                "baseqz"
 #define BASEGAME_DIR            "baseq3"
-#define CLIENT_WINDOW_TITLE     "ioquakezero"
+#define Q3A_ASSETS_CVAR         "cl_q3aAssets"
+#define CLIENT_WINDOW_TITLE     "QLA"
 #define HOMEPATH_NAME_UNIX      ".ioquakelive"
 #define HOMEPATH_NAME_WIN       "ioquakelive"
 #define HOMEPATH_NAME_MACOSX    HOMEPATH_NAME_WIN
@@ -712,6 +713,7 @@ void QDECL Com_Printf(const char* msg, ...) __attribute__((format(printf, 1, 2))
 #define CVAR_GAMERULE        0x100000
 
 #define CVAR_USERSAVE        0x080000
+#define CVAR_NOTABCOMPLETE   0x200000
 #define CVAR_MODIFIED 0x40000000
 #define CVAR_NONEXISTENT 0x80000000
 
@@ -742,6 +744,9 @@ struct cvar_s {
     cvar_t* hashPrev;
     int hashIndex;
 };
+
+#define DAMAGE_PLUM_DEFAULT_WEAPONS "g mg sg gl rl lg rg pg bfg gh cg ng pl hmg"
+int Com_ParseWeaponStringToMask(char* string);
 
 #define MAX_CVAR_VALUE_STRING 256
 

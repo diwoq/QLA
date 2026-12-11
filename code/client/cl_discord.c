@@ -381,7 +381,7 @@ static void Discord_Activity(char* json, int size) {
             } else {
                 state = host;
                 for (i = 0; i < MAX_CLIENTS; i++) {
-                    if (Discord_ConfigString(CS_PLAYERS + i)[0]) {
+                    if (Discord_ConfigString(CL_PlayerConfigstringBase() + i)[0]) {
                         players++;
                     }
                 }
@@ -401,7 +401,7 @@ static void Discord_Activity(char* json, int size) {
     Q_strncpyz(discordWhere, where, sizeof(discordWhere));
 
     json[0] = '\0';
-    Q_strcat(json, size, "\"assets\":{\"large_image\":\"" DISCORD_IMAGE "\",\"large_text\":\"ioquakezero " PRODUCT_VERSION "\"}");
+    Q_strcat(json, size, "\"assets\":{\"large_image\":\"" DISCORD_IMAGE "\",\"large_text\":\"" CLIENT_WINDOW_TITLE " " PRODUCT_VERSION "\"}");
     Discord_Field(json, size, "details", details);
     Discord_Field(json, size, "state", state);
     if (where[0]) {
@@ -563,7 +563,7 @@ static void Presence_Steam(int now) {
                 Q_strncpyz(value[PK_HOST], Info_ValueForKey(info, "sv_hostname"), sizeof(value[PK_HOST]));
                 Q_CleanStr(value[PK_HOST]);
                 for (i = 0; i < MAX_CLIENTS; i++) {
-                    if (Discord_ConfigString(CS_PLAYERS + i)[0]) {
+                    if (Discord_ConfigString(CL_PlayerConfigstringBase() + i)[0]) {
                         players++;
                     }
                 }

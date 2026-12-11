@@ -248,13 +248,32 @@ static void MD5Final(struct MD5Context* ctx, unsigned char* digest) {
     memset(ctx, 0, sizeof(*ctx)); /* In case it's sensitive */
 }
 
+static void MD5FinalHex(MD5_CTX* md5, char hex[33]) {
+    static const char digits[] = "0123456789ABCDEF";
+    unsigned char digest[16];
+    int i;
+
+    MD5Final(md5, digest);
+    for (i = 0; i < 16; i++) {
+        hex[2 * i] = digits[digest[i] >> 4];
+        hex[2 * i + 1] = digits[digest[i] & 15];
+    }
+    hex[32] = '\0';
+}
+
+void Com_MD5Buffer(const void* data, unsigned length, char hex[33]) {
+    MD5_CTX md5;
+
+    MD5Init(&md5);
+    MD5Update(&md5, data, length);
+    MD5FinalHex(&md5, hex);
+}
+
 char* Com_MD5File(const char* fn, int length, const char* prefix, int prefix_len) {
     static char final[33] = {""};
-    unsigned char digest[16] = {""};
     fileHandle_t f;
     MD5_CTX md5;
     byte buffer[2048];
-    int i;
     int filelen = 0;
     int r = 0;
     int total = 0;
@@ -291,10 +310,6 @@ char* Com_MD5File(const char* fn, int length, const char* prefix, int prefix_len
             break;
     }
     FS_FCloseFile(f);
-    MD5Final(&md5, digest);
-    final[0] = '\0';
-    for (i = 0; i < 16; i++) {
-        Q_strcat(final, sizeof(final), va("%02X", digest[i]));
-    }
+    MD5FinalHex(&md5, final);
     return final;
 }

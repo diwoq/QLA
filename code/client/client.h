@@ -127,6 +127,10 @@ extern clientActive_t cl;
 
 typedef struct {
     connstate_t state;
+    int protocol;
+    qboolean autoProtocol;
+    qboolean legacyChallengeRequested;
+    int clientChallenge;
 
     int clientNum;
     int lastPacketSentTime;
@@ -164,6 +168,7 @@ typedef struct {
     CURLM* downloadCURLM;
 #endif
     int sv_allowDownload;
+    qboolean sv_downloadFlagsKnown;
     char sv_dlURL[MAX_CVAR_VALUE_STRING];
     int downloadNumber;
     int downloadBlock;
@@ -171,6 +176,13 @@ typedef struct {
     int downloadSize;
     char downloadList[MAX_INFO_STRING];
     qboolean downloadRestart;
+    q3aDownload_t q3aDownloads[64];
+    int q3aDownloadCount;
+    int q3aDownloadIndex;
+    int q3aDownloadCommand;
+    qboolean q3aSentDamagePlums;
+    int q3aSentDamagePlumsWeapons;
+    uint64_t q3aGuidSteamId;
 
     char demoName[MAX_QPATH];
     qboolean demorecording;
@@ -194,6 +206,14 @@ typedef struct {
 } clientConnection_t;
 
 extern clientConnection_t clc;
+
+static ID_INLINE qboolean CL_UsesQ3A(void) {
+    return clc.protocol == Q3A_PROTOCOL_VERSION || clc.protocol == Q3A_MODERN_PROTOCOL_VERSION;
+}
+
+static ID_INLINE int CL_PlayerConfigstringBase(void) {
+    return CL_UsesQ3A() ? Q3A_CS_PLAYERS : CS_PLAYERS;
+}
 
 typedef struct {
     netadr_t adr;
@@ -377,6 +397,9 @@ void CL_StopRecord_f(void);
 qboolean CL_InitDownloads(void);
 void CL_DownloadsComplete(void);
 void CL_NextDownload(void);
+qboolean CL_InitQ3ADownloads(void);
+void CL_CancelQ3ADownloads(void);
+void CL_FinishQ3ADownload(qboolean transferred);
 
 void CL_GetPing(int n, char* buf, int buflen, int* pingtime);
 void CL_GetPingInfo(int n, char* buf, int buflen);

@@ -419,7 +419,7 @@ static DWORD WINAPI Sys_ThreadEntry(LPVOID parameter) {
     return 0;
 }
 
-qboolean Sys_WebFetch(const char* url, const char* ospath, int maxBytes) {
+static qboolean Sys_WebFetchFile(const char* url, const char* ospath, int maxBytes, qboolean download) {
     wchar_t wideUrl[2048];
     wchar_t host[256];
     wchar_t path[1536];
@@ -476,10 +476,19 @@ qboolean Sys_WebFetch(const char* url, const char* ospath, int maxBytes) {
         goto done;
     }
     {
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        DWORD policy = download ? WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP
+                                : WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
 
         if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy))) {
             goto done;
+        }
+        if (download) {
+            DWORD logon = WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH;
+            DWORD redirects = 5;
+            if (!WinHttpSetOption(request, WINHTTP_OPTION_AUTOLOGON_POLICY, &logon, sizeof(logon)) ||
+                !WinHttpSetOption(request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &redirects, sizeof(redirects))) {
+                goto done;
+            }
         }
     }
 
@@ -544,6 +553,14 @@ done:
     }
 
     return ok;
+}
+
+qboolean Sys_WebFetch(const char* url, const char* ospath, int maxBytes) {
+    return Sys_WebFetchFile(url, ospath, maxBytes, qfalse);
+}
+
+qboolean Sys_WebFetchDownload(const char* url, const char* ospath, int maxBytes) {
+    return Sys_WebFetchFile(url, ospath, maxBytes, qtrue);
 }
 
 typedef struct {

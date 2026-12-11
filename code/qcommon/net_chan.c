@@ -61,6 +61,12 @@ static int Netchan_FragmentSize(const netchan_t* chan) {
     return chan->remoteAddress.type == NA_STEAM ? STEAM_FRAGMENT_SIZE : FRAGMENT_SIZE;
 }
 
+static int Netchan_ChallengeChecksum(const netchan_t* chan, int sequence) {
+    uint32_t challenge = (uint32_t)chan->challenge;
+
+    return (int)(challenge ^ ((uint32_t)sequence * challenge));
+}
+
 void Netchan_TransmitNextFragment(netchan_t* chan) {
     msg_t send;
     byte send_buf[MAX_PACKETLEN];
@@ -74,6 +80,9 @@ void Netchan_TransmitNextFragment(netchan_t* chan) {
 
     if (chan->sock == NS_CLIENT) {
         MSG_WriteShort(&send, qport->integer);
+    }
+    if (chan->challengeChecksum) {
+        MSG_WriteLong(&send, Netchan_ChallengeChecksum(chan, chan->outgoingSequence));
     }
 
     fragmentLength = Netchan_FragmentSize(chan);
@@ -128,6 +137,9 @@ void Netchan_Transmit(netchan_t* chan, int length, const byte* data) {
     if (chan->sock == NS_CLIENT)
         MSG_WriteShort(&send, qport->integer);
 
+    if (chan->challengeChecksum) {
+        MSG_WriteLong(&send, Netchan_ChallengeChecksum(chan, chan->outgoingSequence));
+    }
     chan->outgoingSequence++;
 
     MSG_WriteData(&send, data, length);
@@ -159,6 +171,12 @@ qboolean Netchan_Process(netchan_t* chan, msg_t* msg) {
 
     if (chan->sock == NS_SERVER) {
         MSG_ReadShort(msg);
+    }
+
+    if (chan->challengeChecksum &&
+        (msg->cursize - msg->readcount < (fragmented ? 8 : 4) ||
+         MSG_ReadLong(msg) != Netchan_ChallengeChecksum(chan, sequence))) {
+        return qfalse;
     }
 
     if (fragmented) {

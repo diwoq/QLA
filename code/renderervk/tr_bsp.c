@@ -2076,7 +2076,7 @@ void RE_LoadWorldMap( const char *name ) {
 	if ( !buffer.b ) {
 		ri.Error( ERR_DROP, "%s: couldn't load %s", __func__, name );
 	}
-	if ( size < sizeof( dheader_t ) ) {
+	if ( size < (int)BSP_HEADER_SIZE(0) ) {
 		ri.Error( ERR_DROP, "%s: %s has truncated header", __func__, name );
 	}
 
@@ -2096,15 +2096,22 @@ void RE_LoadWorldMap( const char *name ) {
 	header = (dheader_t *)buffer.b;
 	fileBase = (byte *)header;
 
-	for ( i = 0; i < sizeof( dheader_t ) / 4; i++ ) {
+	const int bspVersion = LittleLong( header->version );
+	const int headerLumps = bspVersion == Q3A_BSP_VERSION && ri.Cvar_VariableIntegerValue( Q3A_ASSETS_CVAR )
+		? Q3A_HEADER_LUMPS : HEADER_LUMPS;
+	const int headerSize = BSP_HEADER_SIZE(headerLumps);
+	if ( size < headerSize ) {
+		ri.Error( ERR_DROP, "%s: %s has truncated header", __func__, name );
+	}
+	for ( i = 0; i < headerSize / (int)sizeof(int); i++ ) {
 		( (int32_t *)header )[i] = LittleLong( ( (int32_t *)header )[i] );
 	}
 
-	if ( header->version != BSP_VERSION ) {
+	if ( header->version != BSP_VERSION && headerLumps != Q3A_HEADER_LUMPS ) {
 		ri.Error( ERR_DROP, "%s: %s has wrong version number (%i should be %i)", __func__, name, header->version, BSP_VERSION );
 	}
 
-	for ( i = 0; i < HEADER_LUMPS; i++ ) {
+	for ( i = 0; i < headerLumps; i++ ) {
 		uint32_t ofs = header->lumps[i].fileofs;
 		uint32_t len = header->lumps[i].filelen;
 		if ( (uint64_t)ofs + len > size ) {
@@ -2124,7 +2131,9 @@ void RE_LoadWorldMap( const char *name ) {
 	R_LoadVisibility( &header->lumps[LUMP_VISIBILITY] );
 	R_LoadEntities( &header->lumps[LUMP_ENTITIES] );
 	R_LoadLightGrid( &header->lumps[LUMP_LIGHTGRID] );
-	R_LoadAdvertisements( &header->lumps[LUMP_ADVERTISEMENTS] );
+	if ( headerLumps == HEADER_LUMPS ) {
+		R_LoadAdvertisements( &header->lumps[LUMP_ADVERTISEMENTS] );
+	}
 
 #ifdef USE_VBO
 	R_BuildWorldVBO( s_worldData.surfaces, s_worldData.numsurfaces );

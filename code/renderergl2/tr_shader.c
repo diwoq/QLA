@@ -23,6 +23,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 static char* s_shaderText;
 static char* s_extensionOffset;
+static char* s_qlShaderText;
+static char* s_qlShaderExtensions;
+qboolean r_qlShaderImages;
+
 
 static shaderStage_t stages[MAX_SHADER_STAGES];
 static shader_t shader;
@@ -2540,6 +2544,7 @@ int r_shaderFindCount, r_shaderCachedCount;
 
 static shader_t* R_FindShaderInner(const char* name, int lightmapIndex, qboolean mipRawImage, int realLightmapIndex);
 
+#include "../renderercommon/tr_ql_image.h"
 shader_t* R_FindShaderEx(const char* name, int lightmapIndex, qboolean mipRawImage, int realLightmapIndex) {
     int64_t start = ri.Microseconds();
     int before = tr.numShaders;
@@ -2592,11 +2597,18 @@ static shader_t* R_FindShaderInner(const char* name, int lightmapIndex, qboolean
             ri.Printf(PRINT_ALL, "*SHADER* %s\n", name);
         }
 
-        if (!ParseShader(&shaderText)) {
-            shader.defaultShader = qtrue;
+        qboolean qlShader = s_qlShaderText && shaderText >= s_qlShaderText;
+        qboolean parsed;
+
+        r_qlShaderImages = qlShader;
+        parsed = ParseShader(&shaderText);
+        r_qlShaderImages = qfalse;
+        if (parsed || !qlShader || !R_UseQLInterfaceImage(strippedName)) {
+            shader.defaultShader = !parsed;
+            return FinishShader();
         }
-        sh = FinishShader();
-        return sh;
+
+        InitShaderEx(strippedName, lightmapIndex, realLightmapIndex);
     }
 
     {
@@ -2856,18 +2868,20 @@ void R_ShaderList_f(void) {
 }
 
 #define MAX_SHADER_FILES 4096
-static void ShaderTextName(char* oldp, char* token, int* sizes, qboolean fill) {
+static void ShaderTextName(const char* oldp, const char* token, int* sizes, qboolean fill) {
     int hash = generateHashValue(token, MAX_SHADERTEXT_HASH);
 
     if (fill) {
-        shaderTextHashTable[hash][sizes[hash]] = oldp;
+        shaderTextHashTable[hash][sizes[hash]] = (char*)oldp;
     }
     sizes[hash]++;
 }
 
+static int QLShaderTextNames(int* sizes, qboolean fill);
+
 static int ShaderTextNames(char** starts, int numFiles, int* sizes, qboolean fill) {
     char *p, *oldp, *token;
-    int i, count = 0;
+    int i, count = QLShaderTextNames(sizes, fill);
 
     p = s_extensionOffset;
     while (1) {
@@ -2912,7 +2926,7 @@ static int ShaderTextNames(char** starts, int numFiles, int* sizes, qboolean fil
     return count;
 }
 
-static long LoadShaderBuffers(char** files, int numFiles, char** buffers, qboolean materials) {
+static long LoadShaderBuffers(char** files, int numFiles, char** buffers, qboolean materials, long (*readFile)(const char*, void**)) {
     char* p;
     char* token;
     char shaderName[MAX_QPATH];
@@ -2931,13 +2945,13 @@ static long LoadShaderBuffers(char** files, int numFiles, char** buffers, qboole
                 strcpy(ext, ".mtr");
             }
 
-            if (ri.FS_ReadFile(filename, NULL) <= 0) {
+            if (readFile(filename, NULL) <= 0) {
                 Com_sprintf(filename, sizeof(filename), "scripts/%s", files[i]);
             }
         }
 
         ri.Printf(PRINT_DEVELOPER, "...loading '%s'\n", filename);
-        summand = ri.FS_ReadFile(filename, (void**)&buffers[i]);
+        summand = readFile(filename, (void**)&buffers[i]);
 
         if (!buffers[i])
             ri.Error(ERR_DROP, "Couldn't load %s", filename);
@@ -2982,6 +2996,11 @@ static long LoadShaderBuffers(char** files, int numFiles, char** buffers, qboole
     return sum;
 }
 
+#define LoadQLShaderLayer(files, count, buffers) \
+    LoadShaderBuffers(files, count, buffers, qfalse, ri.FS_ReadQLShader)
+#include "../renderercommon/tr_ql_shader.h"
+#undef LoadQLShaderLayer
+
 static void ScanAndLoadShaderFiles(void) {
     char** shaderFiles;
     char** shaderxFiles;
@@ -2994,10 +3013,14 @@ static void ScanAndLoadShaderFiles(void) {
     char *hashMem, *textEnd;
     int shaderTextHashTableSizes[MAX_SHADERTEXT_HASH], size;
 
-    long sum;
+    qlShaderBuffers_t qlShaders;
+    long sum = LoadQLShaderBuffers(&qlShaders, qtrue);
+
+    s_qlShaderText = NULL;
+    s_qlShaderExtensions = NULL;
     shaderFiles = ri.FS_ListFiles("scripts", ".shader", &numShaderFiles);
 
-    if (!shaderFiles || !numShaderFiles) {
+    if (!numShaderFiles && !qlShaders.count) {
         ri.Printf(PRINT_WARNING, "WARNING: no shader files found\n");
         return;
     }
@@ -3016,12 +3039,12 @@ static void ScanAndLoadShaderFiles(void) {
         numShaderx2Files = MAX_SHADER_FILES - numShaderxFiles;
     }
 
-    sum = LoadShaderBuffers(shaderFiles, numShaderFiles, buffers, qtrue);
-    sum += LoadShaderBuffers(shaderxFiles, numShaderxFiles, xbuffers, qfalse);
-    sum += LoadShaderBuffers(shaderx2Files, numShaderx2Files, xbuffers + numShaderxFiles, qfalse);
+    sum += LoadShaderBuffers(shaderFiles, numShaderFiles, buffers, qtrue, ri.FS_ReadFile);
+    sum += LoadShaderBuffers(shaderxFiles, numShaderxFiles, xbuffers, qfalse, ri.FS_ReadFile);
+    sum += LoadShaderBuffers(shaderx2Files, numShaderx2Files, xbuffers + numShaderxFiles, qfalse, ri.FS_ReadFile);
     numShaderxFiles += numShaderx2Files;
 
-    s_shaderText = ri.Hunk_Alloc(sum + numShaderFiles * 2 + numShaderxFiles * 2, h_low);
+    s_shaderText = ri.Hunk_Alloc(sum + numShaderFiles * 2 + numShaderxFiles * 2 + 2, h_low);
     s_shaderText[0] = '\0';
     textEnd = s_shaderText;
 
@@ -3050,6 +3073,8 @@ static void ScanAndLoadShaderFiles(void) {
         textEnd += strlen(textEnd);
         ri.FS_FreeFile(xbuffers[i]);
     }
+
+    AppendQLShaderBuffers(textEnd, &qlShaders);
 
     ri.FS_FreeFileList(shaderFiles);
     if (shaderxFiles)

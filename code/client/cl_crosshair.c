@@ -388,7 +388,7 @@ static void CL_CrosshairCopy_f(void) {
         Com_Printf("You are not following a player\n");
         return;
     }
-    cs = cl.gameState.stringData + cl.gameState.stringOffsets[CS_PLAYERS + n];
+    cs = cl.gameState.stringData + cl.gameState.stringOffsets[CL_PlayerConfigstringBase() + n];
     code = Info_ValueForKey(cs, "xh");
     if (!code[0]) {
         Com_Printf("%s^7 has not shared a crosshair code\n", Info_ValueForKey(cs, "n"));
