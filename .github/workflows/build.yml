@@ -107,6 +107,10 @@ jobs:
         persist-credentials: false
         submodules: recursive
     - name: Install Dependencies
+      timeout-minutes: 10
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: '1'
+        HOMEBREW_NO_INSTALL_UPGRADE: '1'
       run: brew install freetype libogg libvorbis
     - name: Build SDL3 from submodule
       run: |
