@@ -152,9 +152,9 @@ jobs:
         cp -L sdl3-local/lib/libSDL3.0.dylib "$output/"
         curl -fsSL --retry 3 -o MoltenVK-macos.tar \
           "https://github.com/KhronosGroup/MoltenVK/releases/download/${MOLTENVK_VERSION}/MoltenVK-macos.tar"
-        mkdir MoltenVK
-        tar -xf MoltenVK-macos.tar -C MoltenVK
-        cp MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib "$output/"
+        library=MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib
+        tar -xf MoltenVK-macos.tar "$library" MoltenVK/LICENSE
+        cp "$library" "$output/"
         cp MoltenVK/LICENSE "$output/MoltenVK-LICENSE.txt"
         PREBUILT_IOBIN_PK3="$output/baseq3/iobin.pk3" ./make-macosx-app.sh release "$BIN_ARCH"
         mv "$output/ioquakelive.app" "$output/QLA.app"
