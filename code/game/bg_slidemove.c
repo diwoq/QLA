@@ -186,6 +186,7 @@ qboolean PM_SlideMove(qboolean gravity) {
     return (bumpcount != 0);
 }
 
+#ifndef CGAME_Q3A
 static qboolean PM_WouldCrouchStepJump(void) {
     if (!(pm->ps->pm_flags & PMF_DUCKED)) {
         return qfalse;
@@ -201,14 +202,22 @@ static qboolean PM_WouldCrouchStepJump(void) {
     }
     return qtrue;
 }
+#endif
 
 void PM_StepSlideMove(qboolean gravity) {
     vec3_t start_o, start_v;
+#ifndef CGAME_Q3A
     vec3_t pred;
+#endif
     trace_t trace;
     vec3_t up, down;
     float stepSize;
     float actualStepHeight = pm_stepHeight;
+#ifdef CGAME_Q3A
+    qboolean lock = pm->q3aPhysics.q3msk && pm->q3aPhysics.movementLock;
+    qboolean ospStep = (pm->q3aPhysics.osp || pm->q3aPhysics.q3msk) && !lock;
+    float upVelocity;
+#endif
 
     VectorCopy(pm->ps->origin, start_o);
     VectorCopy(pm->ps->velocity, start_v);
@@ -217,6 +226,22 @@ void PM_StepSlideMove(qboolean gravity) {
         return;
     }
 
+#ifdef CGAME_Q3A
+    VectorCopy(start_o, down);
+    down[2] -= actualStepHeight;
+    pm->trace(&trace, start_o, pm->mins, pm->maxs, down, pm->ps->clientNum, pm->tracemask);
+    upVelocity = pm->ps->velocity[2];
+    if (lock && upVelocity > 0.0f && upVelocity < 1.0f / 64.0f) {
+        upVelocity = 0.0f;
+    }
+    if (upVelocity > 0.0f && (trace.fraction == 1.0f || trace.plane.normal[2] < 0.7f)) {
+        int mode = pm->q3aPhysics.ospMode;
+        int jumpLimit = (mode & Q3A_OSP_CPMA) ? 380 : (mode & Q3A_OSP_PROMODE) ? 370 : 270;
+        if (!ospStep || upVelocity > jumpLimit || pm->ps->stats[Q3A_STAT_OSP_PHYS] <= 0) {
+            return;
+        }
+    }
+#else
     VectorMA(start_o, pml.frametime, start_v, pred);
 
     if (!pm_airSteps) {
@@ -235,11 +260,16 @@ void PM_StepSlideMove(qboolean gravity) {
             return;
         }
     }
+#endif
 
     VectorCopy(start_o, up);
     up[2] += actualStepHeight;
 
+#ifdef CGAME_Q3A
+    pm->trace(&trace, ospStep ? up : start_o, pm->mins, pm->maxs, up, pm->ps->clientNum, pm->tracemask);
+#else
     pm->trace(&trace, start_o, pm->mins, pm->maxs, up, pm->ps->clientNum, pm->tracemask);
+#endif
     if (trace.allsolid) {
         if (pm->debugLevel) {
             Com_Printf("%i:bend can't step\n", c_pmove);
@@ -247,8 +277,16 @@ void PM_StepSlideMove(qboolean gravity) {
         return;
     }
 
-    stepSize = trace.endpos[2] - start_o[2];
-    VectorCopy(trace.endpos, pm->ps->origin);
+#ifdef CGAME_Q3A
+    if (ospStep) {
+        stepSize = actualStepHeight;
+        VectorCopy(up, pm->ps->origin);
+    } else
+#endif
+    {
+        stepSize = trace.endpos[2] - start_o[2];
+        VectorCopy(trace.endpos, pm->ps->origin);
+    }
     VectorCopy(start_v, pm->ps->velocity);
 
     PM_SlideMove(gravity);
@@ -260,6 +298,20 @@ void PM_StepSlideMove(qboolean gravity) {
         VectorCopy(trace.endpos, pm->ps->origin);
     }
 
+#ifdef CGAME_Q3A
+    if (trace.fraction < 1.0f) {
+        float z = pm->ps->velocity[2];
+        PM_ClipVelocity(pm->ps->velocity, trace.plane.normal, pm->ps->velocity, OVERCLIP);
+        if (ospStep && pm->ps->stats[Q3A_STAT_OSP_STEP]) {
+            pm->ps->velocity[2] = z;
+            return;
+        }
+    }
+    if (pm->ps->pm_type != PM_DEAD && pm->ps->origin[2] - start_o[2] > 2.0f) {
+        float delta = pm->ps->origin[2] - start_o[2];
+        PM_AddEvent(delta < 7.0f ? EV_STEP_4 : delta < 11.0f ? EV_STEP_8 : delta < 15.0f ? EV_STEP_12 : EV_STEP_16);
+    }
+#else
     if (trace.fraction < 1.0) {
         float dot = DotProduct(pm->ps->velocity, trace.plane.normal);
         if (dot < 0.0f || (dot >= 0.0f && dot < 0.001f)) {
@@ -330,4 +382,5 @@ void PM_StepSlideMove(qboolean gravity) {
             Com_Printf("%i:stepped %f\n", c_pmove, (double)delta);
         }
     }
+#endif
 }

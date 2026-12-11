@@ -761,7 +761,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_crosshairVerticalLength, "cg_crosshairVerticalLength", "6", CVAR_CG_CROSSHAIR_FLAGS, "0", "64"},
     {&cg_crosshairOuterVertical, "cg_crosshairOuterVertical", "0", CVAR_CG_CROSSHAIR_FLAGS, "0", "1"},
     {&cg_crosshairOuterVerticalLength, "cg_crosshairOuterVerticalLength", "3", CVAR_CG_CROSSHAIR_FLAGS, "0", "64"},
-    {&cg_damagePlum, "cg_damagePlum", "g mg sg gl rl lg rg pg bfg gh cg ng pl hmg", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_damagePlum, "cg_damagePlum", DAMAGE_PLUM_DEFAULT_WEAPONS, CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_damagePlumColorStyle, "cg_damagePlumColorStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "4"},
     {&cg_damagePlumStack, "cg_damagePlumStack", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "3"},
     {&cg_damagePlumStackTime, "cg_damagePlumStackTime", "750", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0",
@@ -2443,10 +2443,46 @@ static void CG_RegisterClients(void) {
     CG_BuildSpectatorString();
 }
 
+#ifdef CGAME_Q3A
+int CG_Q3AConfigIndex(int index, qboolean fromServer) {
+    static const int indices[][2] = {
+        {CS_GAME_VERSION, 20},
+        {CS_LEVEL_START_TIME, 21},
+        {CS_INTERMISSION, 22},
+        {CS_FLAGSTATUS, 23},
+        {CS_SHADERSTATE, 24},
+        {CS_BOTINFO, 25},
+        {CS_ITEMS, 27},
+    };
+    const int fromBase = fromServer ? Q3A_CS_MODELS : CS_MODELS;
+    const int toBase = fromServer ? CS_MODELS : Q3A_CS_MODELS;
+    int i;
+
+    if (index >= CS_SERVERINFO && index <= CS_VOTE_NO) {
+        return index;
+    }
+    if (index >= fromBase && index - fromBase < CS_LAST_GENERIC - CS_MODELS) {
+        return toBase + index - fromBase;
+    }
+    for (i = 0; i < ARRAY_LEN(indices); i++) {
+        if (index == indices[i][fromServer]) {
+            return indices[i][!fromServer];
+        }
+    }
+    return -1;
+}
+#endif
+
 const char* CG_ConfigString(int index) {
     if (index < 0 || index >= MAX_CONFIGSTRINGS) {
         CG_Error("CG_ConfigString: bad index: %i", index);
     }
+#ifdef CGAME_Q3A
+    index = CG_Q3AConfigIndex(index, qfalse);
+    if (index < 0) {
+        return "";
+    }
+#endif
     return cgs.gameState.stringData + cgs.gameState.stringOffsets[index];
 }
 
@@ -3504,6 +3540,13 @@ void CG_ReadResolution(void) {
 
 void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
     const char* s;
+#ifdef CGAME_Q3A
+    const char* gameVersion = "baseq3-1";
+    const int weaponLimit = WP_GRAPPLING_HOOK + 1;
+#else
+    const char* gameVersion = GAME_VERSION;
+    const int weaponLimit = WP_NUM_WEAPONS;
+#endif
 
     memset(&cgs, 0, sizeof(cgs));
     memset(&cg, 0, sizeof(cg));
@@ -3566,8 +3609,8 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
     trap_GetGameState(&cgs.gameState);
 
     s = CG_ConfigString(CS_GAME_VERSION);
-    if (strcmp(s, GAME_VERSION)) {
-        CG_Error("Client/Server game mismatch: %s/%s", GAME_VERSION, s);
+    if (strcmp(s, gameVersion)) {
+        CG_Error("Client/Server game mismatch: %s/%s", gameVersion, s);
     }
 
     cgs.svCheats = (Info_ValueForKey(CG_ConfigString(CS_SYSTEMINFO), "sv_cheats")[0] == '1');
@@ -3609,7 +3652,7 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
     {
         int weapon;
 
-        for (weapon = WP_GAUNTLET; weapon < WP_NUM_WEAPONS; weapon++) {
+        for (weapon = WP_GAUNTLET; weapon < weaponLimit; weapon++) {
             qboolean listed = cg_weapons[weapon].listed;
 
             CG_RegisterWeapon(weapon);

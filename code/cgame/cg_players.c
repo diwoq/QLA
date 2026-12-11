@@ -1917,6 +1917,19 @@ static void CG_PlayerSplash(centity_t* cent) {
 }
 
 void CG_AddRefEntityWithPowerups(refEntity_t* ent, entityState_t* state, int team) {
+#ifdef CGAME_Q3A
+    enum { OSP_TEAM_PROXY_MARKER = 667 };
+    // OSP encodes the ice body as a separate player entity. The suit bit is its marker.
+    if (cgs.q3aFreeze && state->eType == ET_PLAYER && state->number >= MAX_CLIENTS &&
+        state->weapon == WP_NONE && (state->powerups & (1 << PW_BATTLESUIT)) &&
+        state->otherEntityNum >= 0 && state->otherEntityNum <= MAX_CLIENTS &&
+        state->otherEntityNum2 != OSP_TEAM_PROXY_MARKER) {
+        trap_R_AddRefEntityToScene(ent);
+        ent->customShader = cgs.media.iceShardShader3;
+        trap_R_AddRefEntityToScene(ent);
+        return;
+    }
+#endif
     if ((cgs.customSettings & 0x2000000) && state->clientNum != cg.clientNum) {
         ent->customShader = cgs.media.noPlayerClipShader;
         trap_R_AddRefEntityToScene(ent);

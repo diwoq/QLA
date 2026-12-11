@@ -447,6 +447,11 @@ static void CG_ParseSmScores(void) {
 
 static void CG_ParseScores(void) {
     int i, idx;
+#ifdef CGAME_Q3A
+    const int rowSize = 14;
+#else
+    const int rowSize = 18;
+#endif
 
     cg.numScores = atoi(CG_Argv(1));
     if (cg.numScores > MAX_CLIENTS) {
@@ -458,12 +463,17 @@ static void CG_ParseScores(void) {
     memset(cg.scores, 0, sizeof(cg.scores));
     for (i = 0; i < cg.numScores; i++) {
         score_t *sp = &cg.scores[i];
-        idx = i * 18 + 4;
+        idx = i * rowSize + 4;
         sp->client = atoi(CG_Argv(idx++));
         sp->score = atoi(CG_Argv(idx++));
         sp->ping = atoi(CG_Argv(idx++));
         sp->time = atoi(CG_Argv(idx++));
+#ifdef CGAME_Q3A
+        idx++; // score flags
+        int powerups = atoi(CG_Argv(idx++));
+#else
         idx += 2;
+#endif
         sp->accuracy = atoi(CG_Argv(idx++));
         sp->impressiveCount = atoi(CG_Argv(idx++));
         sp->excellentCount = atoi(CG_Argv(idx++));
@@ -472,16 +482,21 @@ static void CG_ParseScores(void) {
         sp->assistCount = atoi(CG_Argv(idx++));
         sp->perfect = atoi(CG_Argv(idx++));
         sp->captures = atoi(CG_Argv(idx++));
+#ifndef CGAME_Q3A
         sp->alive = atoi(CG_Argv(idx++));
         sp->frags = atoi(CG_Argv(idx++));
         sp->deaths = atoi(CG_Argv(idx++));
         sp->bestWeapon = atoi(CG_Argv(idx++));
         sp->net = sp->frags - sp->deaths;
+#endif
 
         if (sp->client < 0 || sp->client >= MAX_CLIENTS) {
             sp->client = 0;
         }
         cgs.clientinfo[sp->client].score = sp->score;
+#ifdef CGAME_Q3A
+        cgs.clientinfo[sp->client].powerups = powerups;
+#endif
         sp->team = cgs.clientinfo[sp->client].team;
     }
     CG_SetScoreboardSelection();
@@ -499,14 +514,77 @@ static void CG_ParseTeamInfo(void) {
     }
 
     for (i = 0; i < numSortedTeamPlayers; i++) {
+#ifdef CGAME_Q3A
+        int row = i * 6 + 2;
+        client = atoi(CG_Argv(row));
+#else
         client = atoi(CG_Argv(i + 2));
+#endif
         if (client < 0 || client >= MAX_CLIENTS) {
             CG_Error("CG_ParseTeamInfo: bad client number: %d", client);
             return;
         }
         sortedTeamPlayers[i] = client;
+#ifdef CGAME_Q3A
+        cgs.clientinfo[client].location = atoi(CG_Argv(row + 1));
+        cgs.clientinfo[client].health = atoi(CG_Argv(row + 2));
+        cgs.clientinfo[client].armor = atoi(CG_Argv(row + 3));
+        cgs.clientinfo[client].curWeapon = atoi(CG_Argv(row + 4));
+        cgs.clientinfo[client].powerups = atoi(CG_Argv(row + 5));
+#endif
     }
 }
+
+#ifdef CGAME_Q3A
+static void CG_ParseQ3AFreezeScores(void) {
+    const char* mode = cgs.gameState.stringData +
+                       cgs.gameState.stringOffsets[Q3A_CS_OSP_FREEZE];
+    int alive;
+
+    cgs.q3aFreeze = atoi(mode) != 0;
+    cgs.teamCountRed = -1;
+    cgs.teamCountBlue = -1;
+    if (sscanf(CG_ConfigString(CS_SCORES1), "%d %d", &cgs.scores1, &alive) == 2 && cgs.q3aFreeze) {
+        cgs.teamCountRed = alive;
+    }
+    if (sscanf(CG_ConfigString(CS_SCORES2), "%d %d", &cgs.scores2, &alive) == 2 && cgs.q3aFreeze) {
+        cgs.teamCountBlue = alive;
+    }
+}
+
+static void CG_ParseQ3APhysics(void) {
+    const char* server = CG_ConfigString(CS_SERVERINFO);
+    const char* system = CG_ConfigString(CS_SYSTEMINFO);
+    const char* mode = cgs.gameState.stringData + cgs.gameState.stringOffsets[Q3A_CS_OSP_MODE];
+    const char* lock = cgs.gameState.stringData + cgs.gameState.stringOffsets[Q3A_CS_MOVEMENT_LOCK];
+    const char* admin = strstr(server, ".Admin\\");
+    q3aPhysics_t physics;
+
+    memset(&physics, 0, sizeof(physics));
+    physics.osp = *mode || !Q_stricmp(Info_ValueForKey(server, "gamename"), "osp");
+    physics.ospMode = atoi(mode);
+    if (admin) {
+        char name[MAX_INFO_VALUE];
+        Q_strncpyz(name, admin + 7, sizeof(name));
+        Q_CleanStr(name);
+        physics.q3msk = admin[7] == 'X' || !strncmp(name, "RateX7", 6);
+    }
+    physics.ratFlags = atoi(Info_ValueForKey(server, "g_altFlags"));
+    physics.movementLock = *lock != '\0';
+    physics.lockFps = MAX(0, atoi(lock));
+    physics.accurate = atoi(Info_ValueForKey(system, "pmove_accurate"));
+    if (physics.movementLock || physics.accurate < 1 || physics.accurate > 2) {
+        physics.accurate = 0;
+    }
+    physics.floatVelocity = atoi(Info_ValueForKey(system, "pmove_float")) != 0;
+
+    if (memcmp(&physics, &cgs.q3aPhysics, sizeof(physics))) {
+        cgs.q3aPhysics = physics;
+        memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
+        cg.realPredictedValid = qfalse;
+    }
+}
+#endif
 
 void CG_ParseServerinfo(void) {
     const char* info;
@@ -516,6 +594,14 @@ void CG_ParseServerinfo(void) {
     info = CG_ConfigString(CS_SERVERINFO);
 
     cgs.gametype = atoi(Info_ValueForKey(info, "g_gametype"));
+#ifdef CGAME_Q3A
+    CG_ParseQ3APhysics();
+    if (cgs.gametype == 4) {
+        cgs.gametype = GT_CTF;
+    } else if (cgs.gametype == 2) {
+        cgs.gametype = GT_FFA;
+    }
+#endif
     cgs.ioqlServer = !Q_stricmp(Info_ValueForKey(info, "com_gamename"), "ioquakelive");
     version = Info_ValueForKey(info, "version");
     cgs.ioqlVersion = Q_stricmpn(version, "ioquakelive v", 13) ? 0 : BG_IoqlVersion(version + 13);
@@ -654,6 +740,9 @@ void CG_ParseConfigParams(void) {
     val = Info_ValueForKey(info, "g_playerheadScaleOffset");  cgs.playerheadScaleOffset = *val ? atof(val) : 1.0f;
     val = Info_ValueForKey(info, "g_playerModelScale");       cgs.playerModelScale = *val ? atof(val) : 1.1f;
 
+#ifdef CGAME_Q3A
+    cgs.playerModelScale = 1.0f;
+#endif
     CG_UpdateAllModelScales();
 }
 
@@ -690,6 +779,28 @@ void CG_ParseWeaponInfo(void) {
 }
 
 void CG_ParsePmoveParams(void) {
+#ifdef CGAME_Q3A
+    const char* info = CG_ConfigString(CS_SYSTEMINFO);
+    const char* fixed;
+    qboolean useFixed;
+    int msec;
+
+    CG_ParseQ3APhysics();
+    fixed = Info_ValueForKey(info, "pmove_fixed");
+    if (!*fixed && cgs.q3aPhysics.osp) {
+        fixed = cgs.gameState.stringData + cgs.gameState.stringOffsets[Q3A_CS_OSP_PMOVE_FIXED];
+    }
+    useFixed = atoi(fixed) != 0;
+    msec = atoi(Info_ValueForKey(info, "pmove_msec"));
+
+    cgs.q3aSynchronousClients = atoi(Info_ValueForKey(info, "g_synchronousClients")) != 0;
+    msec = useFixed ? MAX(8, MIN(33, msec)) : 0;
+    if (msec != cgs.q3aPmoveMsec) {
+        cgs.q3aPmoveMsec = msec;
+        cg.realPredictedValid = qfalse;
+        memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
+    }
+#else
     const char *info;
     const char *val;
 
@@ -805,6 +916,7 @@ void CG_ParsePmoveParams(void) {
 
     val = Info_ValueForKey(info, "pmove_WishSpeed");
     if (*val) PM_SetWishSpeed(atof(val));
+#endif
 }
 
 void CG_SetConfigValues(void) {
@@ -823,10 +935,14 @@ void CG_SetConfigValues(void) {
         Q_strncpyz(cgs.name2ndPlayer, CG_ConfigString(CS_NAME2NDPLAYER), sizeof(cgs.name2ndPlayer));
     }
     cgs.levelStartTime = atoi(CG_ConfigString(CS_LEVEL_START_TIME));
+#ifdef CGAME_Q3A
+    CG_ParseQ3AFreezeScores();
+#else
     if (cgs.gametype >= GT_TEAM) {
         cgs.teamCountRed = atoi(CG_ConfigString(CS_TEAMCOUNT_RED));
         cgs.teamCountBlue = atoi(CG_ConfigString(CS_TEAMCOUNT_BLUE));
     }
+#endif
     cgs.customSettings = atoi(CG_ConfigString(CS_CUSTOM_SETTINGS));
     cgs.dmgThroughDepth = atof(CG_ConfigString(CS_DMGTHROUGHDEPTH));
     cgs.playerCylinders = atoi(CG_ConfigString(CS_PLAYER_CYLINDERS));
@@ -903,18 +1019,41 @@ static void CG_ConfigStringModified(void) {
 
     trap_GetGameState(&cgs.gameState);
 
+#ifdef CGAME_Q3A
+    if (num == Q3A_CS_OSP_FREEZE) {
+        CG_ParseQ3AFreezeScores();
+        return;
+    }
+    if (num == Q3A_CS_OSP_MODE || num == Q3A_CS_MOVEMENT_LOCK || num == Q3A_CS_OSP_PMOVE_FIXED) {
+        CG_ParsePmoveParams();
+        return;
+    }
+    num = CG_Q3AConfigIndex(num, qtrue);
+    if (num < 0) {
+        return;
+    }
+#endif
     str = CG_ConfigString(num);
 
     if (num == CS_MUSIC) {
         CG_StartMusic();
     } else if (num == CS_SERVERINFO) {
         CG_ParseServerinfo();
+#ifdef CGAME_Q3A
+    } else if (num == CS_SYSTEMINFO) {
+        CG_ParsePmoveParams();
+#endif
     } else if (num == CS_WARMUP) {
         CG_ParseWarmup();
+#ifdef CGAME_Q3A
+    } else if (num == CS_SCORES1 || num == CS_SCORES2) {
+        CG_ParseQ3AFreezeScores();
+#else
     } else if (num == CS_SCORES1) {
         cgs.scores1 = atoi(str);
     } else if (num == CS_SCORES2) {
         cgs.scores2 = atoi(str);
+#endif
     } else if (num == CS_SCORES1PLAYER) {
         Q_strncpyz(cgs.firstPlaceName, str, sizeof(cgs.firstPlaceName));
     } else if (num == CS_SCORES2PLAYER) {
@@ -1370,6 +1509,9 @@ void CG_VoiceChatLocal(int clientNum, const char* cmd) {
 }
 
 static void CG_MapRestart(void) {
+#ifdef CGAME_Q3A
+    memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
+#endif
     if (cg_showmiss.integer) {
         CG_Printf("CG_MapRestart\n");
     }
@@ -1383,6 +1525,18 @@ static void CG_MapRestart(void) {
     cg.fraglimitWarnings = 0;
     cg.timelimitWarnings = 0;
     cg.mapRestart = qtrue;
+#ifdef CGAME_Q3A
+    cg.validPPS = qfalse;
+    cg.realPredictedValid = qfalse;
+    VectorClear(cg.predictedError);
+    cg.predictedErrorTime = 0;
+    cg.stepTime = 0;
+    cg.stepChange = 0;
+    cg.numScores = 0;
+    numSortedTeamPlayers = 0;
+    CG_SetConfigValues();
+    CG_ShaderStateChanged();
+#endif
     cg.soundBufferLocked = qfalse;
     cg.itemPickup = 0;
     cg.itemPickupTime = 0;

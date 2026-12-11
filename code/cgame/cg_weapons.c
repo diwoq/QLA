@@ -1035,6 +1035,12 @@ void CG_RegisterItemVisuals(int itemNum) {
     itemInfo->registered = qtrue;
 
     itemInfo->models[0] = trap_R_RegisterModel(item->world_model[0]);
+#ifdef CGAME_Q3A
+    // OSP supplies armor_gre.md3. The QLZ asset is available without the OSP pak.
+    if (!itemInfo->models[0] && !strcmp(item->classname, "item_armor_jacket")) {
+        itemInfo->models[0] = trap_R_RegisterModel("models/powerups/armor/armor_grn.md3");
+    }
+#endif
 
     itemInfo->icon = trap_R_RegisterShader(item->icon);
 
@@ -2485,16 +2491,50 @@ static void CG_ShotgunPellet(vec3_t start, vec3_t end, int skipNum) {
 
 static void CG_ShotgunPattern(vec3_t origin, vec3_t origin2, int seed, int otherEntNum) {
     int i;
-    float r, u, angle, ringRadius, jitter;
+    float r, u;
+    int count = DEFAULT_SHOTGUN_COUNT;
+#ifdef CGAME_Q3A
+    static const float ospPattern[16][2] = {
+        {0.25f, 0.10f}, {0.10f, 0.25f}, {0.70f, 0.30f}, {0.30f, 0.70f},
+        {-0.25f, 0.10f}, {-0.10f, 0.25f}, {-0.70f, 0.30f}, {-0.30f, 0.70f},
+        {0.25f, -0.10f}, {0.10f, -0.25f}, {0.70f, -0.30f}, {0.30f, -0.70f},
+        {-0.25f, -0.10f}, {-0.10f, -0.25f}, {-0.70f, -0.30f}, {-0.30f, -0.70f}
+    };
+    qboolean cpma = (cgs.q3aPhysics.ospMode & Q3A_OSP_CPMA) != 0;
+    qboolean ospSpread = (cgs.q3aPhysics.ospMode & (Q3A_OSP_PROMODE | Q3A_OSP_CQ3 | Q3A_OSP_CPMA)) != 0;
+#else
+    float angle, ringRadius, jitter;
+#endif
     vec3_t end;
     vec3_t forward, right, up;
 
+#ifdef CGAME_Q3A
+    VectorNormalize2(origin2, forward);
+#else
     VectorSubtract(origin2, origin, forward);
     VectorNormalize(forward);
+#endif
     PerpendicularVector(right, forward);
     CrossProduct(forward, right, up);
 
-    for (i = 0; i < DEFAULT_SHOTGUN_COUNT; i++) {
+#ifdef CGAME_Q3A
+    if (ospSpread) {
+        count = ARRAY_LEN(ospPattern);
+    }
+#endif
+    for (i = 0; i < count; i++) {
+#ifdef CGAME_Q3A
+        if (cpma) {
+            r = ospPattern[i][0] * 16000.0f;
+            u = ospPattern[i][1] * 16000.0f;
+        } else if (ospSpread) {
+            r = 16.0f * 900.0f * (ospPattern[i][0] + Q_crandom(&seed) / 10.0f);
+            u = 16.0f * 900.0f * (ospPattern[i][1] + Q_crandom(&seed) / 10.0f);
+        } else {
+            r = Q_crandom(&seed) * DEFAULT_SHOTGUN_SPREAD * 16;
+            u = Q_crandom(&seed) * DEFAULT_SHOTGUN_SPREAD * 16;
+        }
+#else
         if (i < 6) {
             jitter = 0.4f;
             ringRadius = 4000;
@@ -2518,6 +2558,7 @@ static void CG_ShotgunPattern(vec3_t origin, vec3_t origin2, int seed, int other
 
         seed = (seed * 0xDCD + 1) & 0xFFFF;
         u = (sin(angle) + ((float)seed * 1.5258789e-05f - 0.5f) * 2.0f * jitter) * ringRadius;
+#endif
 
         VectorMA(origin, 8192 * 16, forward, end);
         VectorMA(end, r, right, end);

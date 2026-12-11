@@ -33,7 +33,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define RANK_TIED_FLAG 0x4000
 
 #define DEFAULT_SHOTGUN_SPREAD 700
+#ifdef CGAME_Q3A
+#define DEFAULT_SHOTGUN_COUNT 11
+#else
 #define DEFAULT_SHOTGUN_COUNT 20
+#endif
 
 #define ITEM_RADIUS 15
 
@@ -89,6 +93,8 @@ typedef enum {
 #define CS_ITEMS 15
 #define CS_BOTINFO 16
 #define CS_MODELS 17
+#define Q3A_CS_MODELS 32
+#define Q3A_CS_PLAYERS (Q3A_CS_MODELS + MAX_MODELS + MAX_SOUNDS)
 #define CS_SOUNDS (CS_MODELS + MAX_MODELS)
 #define CS_PLAYERS (CS_SOUNDS + MAX_SOUNDS)
 #define CS_LOCATIONS (CS_PLAYERS + MAX_CLIENTS)
@@ -216,14 +222,21 @@ typedef enum {
 #define PMF_BACKWARDS_RUN   0x0010
 #define PMF_TIME_LAND       0x0020
 #define PMF_TIME_KNOCKBACK  0x0040
+#ifdef CGAME_Q3A
+#define PMF_TIME_WATERJUMP  0x0100
+#define PMF_PAUSED          0x200000
+#define PMF_ZOOM            0x400000
+#define PMF_HOOKED          0x800000
+#else
 #define PMF_TIME_WATERJUMP  0x0080
 #define PMF_PAUSED          0x0100
 #define PMF_ZOOM            0x0200
+#define PMF_HOOKED          0x2000
+#endif
 #define PMF_RESPAWNED       0x0200
 #define PMF_USE_ITEM_HELD   0x0400
 #define PMF_GRAPPLE_PULL    0x0800
 #define PMF_FOLLOW          0x1000
-#define PMF_HOOKED          0x2000
 #define PMF_INVULEXPAND     0x4000
 #define PMF_TIME_GRAPPLE    0x8000
 #define PMF_PROMODE         0x10000
@@ -235,6 +248,38 @@ typedef enum {
 #define PMF_ALL_TIMES (PMF_TIME_WATERJUMP | PMF_TIME_LAND | PMF_TIME_KNOCKBACK)
 
 #define MAXTOUCH 32
+#ifdef CGAME_Q3A
+#define Q3A_CS_OSP_MODE 806
+#define Q3A_CS_OSP_PMOVE_FIXED 809
+#define Q3A_CS_OSP_FREEZE 873
+#define Q3A_CS_MOVEMENT_LOCK 912
+#define Q3A_OSP_PROMODE 1
+#define Q3A_OSP_CQ3 2
+#define Q3A_OSP_CPMA 4
+#define Q3A_OSP_FAST_RAIL 0x10
+#define Q3A_OSP_WEAPON_DELAY 0x20
+#define Q3A_EV_DAMAGEPLUM 83
+#define Q3A_RAT_NOINVISWALLS (1 << 17)
+#define Q3A_RAT_NOOVERBOUNCE (1 << 24)
+#define Q3A_RAT_PASSENEMIES (1 << 29)
+#define Q3A_RAT_PASSALLIES (1 << 30)
+#define Q3A_STAT_OSP_PHYS 7
+#define Q3A_STAT_OSP_RAIL_DELAY 8
+#define Q3A_STAT_OSP_STEP 10
+#define Q3A_STAT_OSP_WEAPON_DELAY 11
+
+typedef struct {
+    int ospMode;
+    int ratFlags;
+    int lockFps;
+    int accurate;
+    qboolean osp;
+    qboolean q3msk;
+    qboolean movementLock;
+    qboolean floatVelocity;
+} q3aPhysics_t;
+#endif
+
 typedef struct {
     playerState_t* ps;
 
@@ -264,6 +309,11 @@ typedef struct {
 
     qboolean retailBobCycle;
     qboolean legacyBobCycle;
+#ifdef CGAME_Q3A
+    int fixedMsec;
+    q3aPhysics_t q3aPhysics;
+    qboolean q3mskOverbounce;
+#endif
 } pmove_t;
 
 void PM_UpdateViewAngles(playerState_t* ps, const usercmd_t* cmd);
@@ -272,7 +322,9 @@ void Pmove(pmove_t* pmove);
 typedef enum {
     STAT_HEALTH,
     STAT_HOLDABLE_ITEM,
+#ifndef CGAME_Q3A
     STAT_RUNE,
+#endif
     STAT_WEAPONS,
     STAT_ARMOR,
     STAT_BSKILL,
@@ -286,6 +338,9 @@ typedef enum {
     STAT_JUMPTIME,
     STAT_ARMORTYPE,
     STAT_KEY,
+#ifdef CGAME_Q3A
+    STAT_RUNE,
+#endif
 } statIndex_t;
 
 #define STAT_PERSISTANT_POWERUP STAT_RUNE
@@ -299,6 +354,9 @@ typedef enum {
     PERS_SPAWN_COUNT,
     PERS_PLAYEREVENTS,
     PERS_ATTACKER,
+#ifdef CGAME_Q3A
+    PERS_ATTACKEE_ARMOR,
+#endif
     PERS_KILLED,
     PERS_IMPRESSIVE_COUNT,
     PERS_EXCELLENT_COUNT,
@@ -306,7 +364,9 @@ typedef enum {
     PERS_ASSIST_COUNT,
     PERS_GAUNTLET_FRAG_COUNT,
     PERS_CAPTURES,
+#ifndef CGAME_Q3A
     PERS_ATTACKEE_ARMOR,
+#endif
     PERS_FOLLOWERS
 } persEnum_t;
 
@@ -325,7 +385,11 @@ typedef enum {
 #define EF_AWARD_CAP 0x00000800
 #define EF_TALK 0x00001000
 #define EF_CONNECTION 0x00002000
+#ifdef CGAME_Q3A
+#define EF_SPECTATOR 0x00800000
+#else
 #define EF_SPECTATOR 0x00004000
+#endif
 #define EF_AWARD_IMPRESSIVE 0x00008000
 #define EF_AWARD_DEFEND 0x00010000
 #define EF_AWARD_ASSIST 0x00020000
@@ -335,20 +399,31 @@ typedef enum {
 typedef enum {
     PW_NONE,
 
+#ifndef CGAME_Q3A
     PW_REDFLAG,
     PW_BLUEFLAG,
     PW_NEUTRALFLAG,
+#endif
     PW_QUAD,
     PW_BATTLESUIT,
     PW_HASTE,
     PW_INVIS,
     PW_REGEN,
     PW_FLIGHT,
+#ifdef CGAME_Q3A
+    PW_REDFLAG,
+    PW_BLUEFLAG,
+    PW_NEUTRALFLAG,
+#else
     PW_INVULNERABILITY,
+#endif
     PW_SCOUT,
     PW_GUARD,
     PW_DOUBLER,
     PW_AMMOREGEN,
+#ifdef CGAME_Q3A
+    PW_INVULNERABILITY,
+#endif
     PW_FREEZE,
 
     PW_NUM_POWERUPS
@@ -411,6 +486,12 @@ typedef enum {
     EV_FOOTWADE,
     EV_SWIM,
 
+#ifdef CGAME_Q3A
+    EV_STEP_4,
+    EV_STEP_8,
+    EV_STEP_12,
+    EV_STEP_16,
+#endif
     EV_FALL_SHORT,
     EV_FALL_MEDIUM,
     EV_FALL_FAR,
@@ -428,7 +509,9 @@ typedef enum {
 
     EV_NOAMMO,
     EV_CHANGE_WEAPON,
+#ifndef CGAME_Q3A
     EV_DROP_WEAPON,
+#endif
     EV_FIRE_WEAPON,
 
     EV_USE_ITEM0,
@@ -473,13 +556,17 @@ typedef enum {
     EV_DEATH1,
     EV_DEATH2,
     EV_DEATH3,
+#ifndef CGAME_Q3A
     EV_DROWN,
+#endif
     EV_OBITUARY,
 
     EV_POWERUP_QUAD,
     EV_POWERUP_BATTLESUIT,
     EV_POWERUP_REGEN,
+#ifndef CGAME_Q3A
     EV_POWERUP_ARMORREGEN,
+#endif
 
     EV_GIB_PLAYER,
     EV_SCOREPLUM,
@@ -494,6 +581,9 @@ typedef enum {
     EV_LIGHTNINGBOLT,
 
     EV_DEBUG_LINE,
+#ifdef CGAME_Q3A
+    EV_STOPLOOPINGSOUND,
+#endif
     EV_TAUNT,
     EV_TAUNT_YES,
     EV_TAUNT_NO,
@@ -522,6 +612,11 @@ typedef enum {
     EV_INFECTED,
     EV_NEW_HIGH_SCORE,
 
+#ifdef CGAME_Q3A
+    EV_DROP_WEAPON,
+    EV_DROWN,
+    EV_POWERUP_ARMORREGEN,
+#endif
     EV_NUM_ETYPES
 } entity_event_t;
 
@@ -679,12 +774,17 @@ typedef enum {
     MOD_SUICIDE,
     MOD_TARGET_LASER,
     MOD_TRIGGER_HURT,
+#ifdef CGAME_Q3A
+    MOD_GRAPPLE,
+#endif
     MOD_NAIL,
     MOD_CHAINGUN,
     MOD_PROXIMITY_MINE,
     MOD_KAMIKAZE,
     MOD_JUICED,
+#ifndef CGAME_Q3A
     MOD_GRAPPLE,
+#endif
     MOD_SWITCH_TEAMS,
     MOD_THAW,
     MOD_LIGHTNING_DISCHARGE,
@@ -789,7 +889,6 @@ qboolean BG_CanItemBeGrabbed(int atTime, int warmupTime, int armorTiered, int we
 qboolean BG_IsRoundBasedGameType(int gametype);
 int BG_GetWeaponFromMeansOfDeath(int mod);
 
-int BG_ParseWeaponStringtoFlag(char *string);
 
 extern const int maxAmmoStandard[WP_NUM_WEAPONS];
 

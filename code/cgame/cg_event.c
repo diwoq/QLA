@@ -286,8 +286,24 @@ static void CG_Obituary(entityState_t* ent) {
     if (!targetInfo) {
         return;
     }
+#ifdef CGAME_Q3A
+    // OSP updates clientinfo separately from the player's configstring.
+    Q_strncpyz(targetName, ci->name[0] ? ci->name : Info_ValueForKey(targetInfo, "n"), sizeof(targetName) - 2);
+#else
     Q_strncpyz(targetName, Info_ValueForKey(targetInfo, "n"), sizeof(targetName) - 2);
+#endif
     strcat(targetName, S_COLOR_WHITE);
+
+#ifdef CGAME_Q3A
+    if (attacker == cg.snap->ps.clientNum && attacker != target && mod != MOD_SWITCH_TEAMS) {
+        if (attacker == cg.clientNum) {
+            CG_Q3AFragSound();
+        }
+        if (cg_drawFragMessages.integer) {
+            CG_ShowFragMessage(target, mod, targetName);
+        }
+    }
+#endif
 
     message2 = "";
 
@@ -395,9 +411,11 @@ static void CG_Obituary(entityState_t* ent) {
         return;
     }
 
+#ifndef CGAME_Q3A
     if (cg_drawFragMessages.integer && attacker == cg.snap->ps.clientNum) {
         CG_ShowFragMessage(target, mod, targetName);
     }
+#endif
 
     if (cg_followKiller.integer && (cg.snap->ps.pm_flags & PMF_FOLLOW) &&
         target == cg.snap->ps.clientNum && (cg.snap->ps.eFlags & EF_SPECTATOR)) {
@@ -826,6 +844,17 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
         return;
     }
 
+#ifdef CGAME_Q3A
+    // Wire event 83 overlaps EV_FOOTSTEP_SNOW. Damage plums are standalone entities.
+    if (event == Q3A_EV_DAMAGEPLUM && es->eType == ET_EVENTS + Q3A_EV_DAMAGEPLUM) {
+        DEBUGNAME("EV_DAMAGEPLUM");
+        if (es->otherEntityNum == cg.snap->ps.clientNum) {
+            CG_Q3ADamagePlum(es->time, position);
+        }
+        return;
+    }
+#endif
+
     clientNum = es->clientNum;
     if (clientNum < 0 || clientNum >= MAX_CLIENTS) {
         clientNum = 0;
@@ -869,6 +898,26 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
             }
             break;
 
+#ifdef CGAME_Q3A
+        case EV_STEP_4:
+        case EV_STEP_8:
+        case EV_STEP_12:
+        case EV_STEP_16: {
+            int elapsed = cg.time - cg.stepTime;
+            float previous = elapsed < STEP_TIME ? cg.stepChange * (STEP_TIME - elapsed) / STEP_TIME : 0.0f;
+
+            if (clientNum == cg.predictedPlayerState.clientNum && !cg_nopredict.integer &&
+                !cgs.q3aSynchronousClients && !cg.demoPlayback && !(cg.snap->ps.pm_flags & PMF_FOLLOW)) {
+                cg.stepChange = MIN(MAX_STEP_CHANGE, previous + 4 * (event - EV_STEP_4 + 1));
+                cg.stepTime = cg.time;
+            }
+            break;
+        }
+        case EV_STOPLOOPINGSOUND:
+            trap_S_StopLoopingSound(es->number);
+            es->loopSound = 0;
+            break;
+#endif
         case EV_FALL_SHORT:
             DEBUGNAME("EV_FALL_SHORT");
             trap_S_StartSound(NULL, es->number, CHAN_AUTO, cgs.media.landSound);
@@ -1261,12 +1310,14 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
             DEBUGNAME("EV_RAILTRAIL");
             cent->currentState.weapon = WP_RAILGUN;
 
+#ifndef CGAME_Q3A
             if (!cg_nopredict.integer && !cg.demoPlayback && !cg.renderingThirdPerson &&
                 cg_predictLocalRailshots.integer &&
                 !(cg.snap && cg.snap->ps.pm_type == PM_SPECTATOR) &&
                 cg.predictedPlayerEntity.currentState.clientNum == es->clientNum) {
                 break;
             }
+#endif
 
             CG_RailTrail(ci, es->origin2, es->pos.trBase);
 

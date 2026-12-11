@@ -553,7 +553,7 @@ void SP_worldspawn(void) {
     if (g_loadout.integer) {
         int mask;
         G_SpawnString("disable_loadout", "", &s);
-        mask = BG_ParseWeaponStringtoFlag(s);
+        mask = Com_ParseWeaponStringToMask(s);
         trap_SetConfigstring(CS_DISABLE_LOADOUT, va("%i", mask));
         trap_Cvar_Set("g_disableLoadout", va("%i", mask));
     }

@@ -81,7 +81,7 @@ void CG_BuildSolidList(void) {
     }
 }
 
-static void CG_ClipMoveToEntities(const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask, trace_t* tr, qboolean capsule) {
+static void CG_ClipMoveToEntities(const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask, trace_t* tr, qboolean capsule, qboolean movement) {
     int i, x, zd, zu;
     trace_t trace;
     entityState_t* ent;
@@ -112,6 +112,18 @@ static void CG_ClipMoveToEntities(const vec3_t start, const vec3_t mins, const v
             }
         }
 
+#ifdef CGAME_Q3A
+        if (movement && (mask & CONTENTS_BODY) && ent->eType == ET_PLAYER &&
+            ent->number >= 0 && ent->number < MAX_CLIENTS &&
+            cgs.clientinfo[ent->number].infoValid) {
+            int team = cg.snap->ps.persistant[PERS_TEAM];
+            qboolean ally = (team == TEAM_RED || team == TEAM_BLUE) &&
+                            cgs.clientinfo[ent->number].team == team;
+            if (cgs.q3aPhysics.ratFlags & (ally ? Q3A_RAT_PASSALLIES : Q3A_RAT_PASSENEMIES)) {
+                continue;
+            }
+        }
+#endif
         if (ent->solid == SOLID_BMODEL) {
             cmodel = trap_CM_InlineModel(ent->modelindex);
             VectorCopy(cent->lerpAngles, angles);
@@ -157,17 +169,33 @@ void CG_Trace(trace_t* result, const vec3_t start, const vec3_t mins, const vec3
 
     trap_CM_BoxTrace(&t, start, end, mins, maxs, 0, mask);
     t.entityNum = t.fraction != 1.0 ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
-    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, &t, qfalse);
+    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, &t, qfalse, qfalse);
 
     *result = t;
 }
+
+#ifdef CGAME_Q3A
+static void CG_Q3AMoveTrace(trace_t* result, const vec3_t start, const vec3_t mins,
+                           const vec3_t maxs, const vec3_t end, int skipNumber, int mask) {
+    const int pass = Q3A_RAT_PASSALLIES | Q3A_RAT_PASSENEMIES;
+    if (cgs.q3aPhysics.ratFlags & Q3A_RAT_NOINVISWALLS) {
+        mask &= ~CONTENTS_PLAYERCLIP;
+    }
+    if ((cgs.q3aPhysics.ratFlags & pass) == pass) {
+        mask &= ~CONTENTS_BODY;
+    }
+    trap_CM_BoxTrace(result, start, end, mins, maxs, 0, mask);
+    result->entityNum = result->fraction != 1.0f ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
+    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, result, qfalse, qtrue);
+}
+#endif
 
 void CG_CapsuleTrace(trace_t* result, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask) {
     trace_t t;
 
     trap_CM_CapsuleTrace(&t, start, end, mins, maxs, 0, mask);
     t.entityNum = t.fraction != 1.0 ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
-    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, &t, qtrue);
+    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, &t, qtrue, qfalse);
 
     *result = t;
 }
@@ -259,7 +287,11 @@ static void CG_InterpolatePlayerState(qboolean grabAngles) {
 static void CG_TouchItem(centity_t* cent) {
     gitem_t* item;
 
+#ifdef CGAME_Q3A
+    if (!cg_predictItems.integer || (cent->currentState.eFlags & EF_NODRAW)) {
+#else
     if (!cg_predictItems.integer || cg.warmup > 0) {
+#endif
         return;
     }
     if (!BG_PlayerTouchesItem(&cg.predictedPlayerState, &cent->currentState, cg.time, cgs.itemHeight)) {
@@ -280,9 +312,11 @@ static void CG_TouchItem(centity_t* cent) {
     if (item->giType == IT_TEAM && item->giTag >= PW_REDFLAG && item->giTag <= PW_NEUTRALFLAG) {
         return;
     }
+#ifndef CGAME_Q3A
     if (item->itemTimer) {
         return;
     }
+#endif
 
     BG_AddPredictableEventToPlayerstate(EV_ITEM_PICKUP, cent->currentState.modelindex, &cg.predictedPlayerState);
 
@@ -294,7 +328,11 @@ static void CG_TouchItem(centity_t* cent) {
     if (item->giType == IT_WEAPON) {
         cg.predictedPlayerState.stats[STAT_WEAPONS] |= 1 << item->giTag;
         if (!cg.predictedPlayerState.ammo[item->giTag]) {
+#ifdef CGAME_Q3A
+            cg.predictedPlayerState.ammo[item->giTag] = 1;
+#else
             cg.predictedPlayerState.ammo[item->giTag] = item->quantity;
+#endif
         }
     }
 }
@@ -380,6 +418,7 @@ static void CG_TouchTriggerPrediction(void) {
     }
 }
 
+#ifndef CGAME_Q3A
 static int cg_railShotTime;
 
 static void CG_CheckRailShot(int eventSequence) {
@@ -473,6 +512,7 @@ static void CG_CheckAutoFire(void) {
     cg.lastAutoFireTime = shot;
 }
 
+#endif
 static void CG_CheckPredictionError(const playerState_t* base) {
     vec3_t delta;
     float len;
@@ -498,6 +538,20 @@ static void CG_CheckPredictionError(const playerState_t* base) {
         if (len > 0.1) {
             if (cg_showmiss.integer) {
                 CG_Printf(" Prediction miss: %f { %f %f %f }\n", len, delta[0], delta[1], delta[2]);
+#ifdef CGAME_Q3A
+                if (cg_showmiss.integer >= 2) {
+                    CG_Printf(" Q3A replay t=%d snapTime=%d osp=%d mode=%d q3msk=%d fixedMsec=%d lock=%d/%d accurate=%d float=%d\n",
+                              base->commandTime, cg.physicsTime,
+                              cgs.q3aPhysics.osp, cgs.q3aPhysics.ospMode, cgs.q3aPhysics.q3msk,
+                              cg_pmove.fixedMsec, cgs.q3aPhysics.movementLock, cgs.q3aPhysics.lockFps,
+                              cgs.q3aPhysics.accurate, cgs.q3aPhysics.floatVelocity);
+                    CG_Printf(" velocity old=(%.3f %.3f %.3f) replay=(%.3f %.3f %.3f) ground=%d/%d yaw=%.3f/%.3f\n",
+                              base->velocity[0], base->velocity[1], base->velocity[2],
+                              cg.predictedPlayerState.velocity[0], cg.predictedPlayerState.velocity[1],
+                              cg.predictedPlayerState.velocity[2], base->groundEntityNum,
+                              cg.predictedPlayerState.groundEntityNum, base->viewangles[YAW], new_angles[YAW]);
+                }
+#endif
             }
             if (cg_errorDecay.integer) {
                 int t;
@@ -529,8 +583,10 @@ void CG_PredictPlayerState(void) {
     usercmd_t oldestCmd;
     usercmd_t latestCmd;
     int following;
+#ifndef CGAME_Q3A
     int stepBase;
     int eventBase;
+#endif
     const playerState_t* base;
 
     cg.hyperspace = qfalse;
@@ -559,7 +615,11 @@ void CG_PredictPlayerState(void) {
         return;
     }
 
+#ifdef CGAME_Q3A
+    if (cg_nopredict.integer || cgs.q3aSynchronousClients) {
+#else
     if (cg_nopredict.integer) {
+#endif
         CG_InterpolatePlayerState(qtrue);
         return;
     }
@@ -580,11 +640,18 @@ void CG_PredictPlayerState(void) {
     cg_pmove.retailBobCycle = !cgs.ioqlServer;
     cg_pmove.legacyBobCycle = cgs.ioqlServer && cgs.ioqlVersion < IOQL_STEPS_VERSION;
 
+#ifdef CGAME_Q3A
+    cg_pmove.trace = CG_Q3AMoveTrace;
+    cg_pmove.fixedMsec = cgs.q3aPmoveMsec;
+    cg_pmove.q3aPhysics = cgs.q3aPhysics;
+    cg_pmove.q3mskOverbounce = qfalse;
+#else
     if (cg_autoHop.integer == 0) {
         cg.predictedPlayerState.pm_flags |= PMF_NO_AUTOHOP;
     } else {
         cg.predictedPlayerState.pm_flags &= ~PMF_NO_AUTOHOP;
     }
+#endif
 
     oldPlayerState = cg.predictedPlayerState;
     base = cg.realPredictedValid ? &cg.realPredictedPlayerState : &oldPlayerState;
@@ -602,7 +669,9 @@ void CG_PredictPlayerState(void) {
 
     trap_GetUserCmd(current, &latestCmd);
 
+#ifndef CGAME_Q3A
     cg_railShotTime = 0;
+#endif
 
     if (cg.nextSnap && !cg.nextFrameTeleport && !cg.thisFrameTeleport) {
         cg.predictedPlayerState = cg.nextSnap->ps;
@@ -612,13 +681,37 @@ void CG_PredictPlayerState(void) {
         cg.physicsTime = cg.snap->serverTime;
     }
 
+#ifdef CGAME_Q3A
+    if (cgs.q3aPhysics.q3msk && (cgs.q3aPhysics.ratFlags & Q3A_RAT_NOOVERBOUNCE)) {
+        int commandTime = cg.predictedPlayerState.commandTime;
+        if (cg.thisFrameTeleport) {
+            memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
+        } else if (commandTime) {
+            for (cmdNum = 0; cmdNum < CMD_BACKUP; cmdNum++) {
+                if (cg.q3mskOverbounceTimes[cmdNum] == commandTime) {
+                    cg_pmove.q3mskOverbounce = qtrue;
+                    break;
+                }
+            }
+        }
+    }
+#endif
     CG_FreezeClipOrigins(current);
     cg_predictClip = qtrue;
 
     moved = qfalse;
     checked = qfalse;
     for (cmdNum = current - CMD_BACKUP + 1; cmdNum <= current; cmdNum++) {
-        trap_GetUserCmd(cmdNum, &cg_pmove.cmd);
+        if (!trap_GetUserCmd(cmdNum, &cg_pmove.cmd)) {
+            continue;
+        }
+
+#ifdef CGAME_Q3A
+        if (cg_pmove.fixedMsec && cg_pmove.cmd.serverTime <= latestCmd.serverTime) {
+            // OSP updates view angles even for commands in an already predicted time slice.
+            PM_UpdateViewAngles(cg_pmove.ps, &cg_pmove.cmd);
+        }
+#endif
 
         if (cg_pmove.cmd.serverTime <= cg.predictedPlayerState.commandTime) {
             continue;
@@ -635,6 +728,16 @@ void CG_PredictPlayerState(void) {
 
         cg_pmove.gauntletHit = qfalse;
 
+#ifdef CGAME_Q3A
+        if (cg_pmove.fixedMsec) {
+            int msec = cg_pmove.fixedMsec;
+            cg_pmove.cmd.serverTime = ((cg_pmove.cmd.serverTime + msec - 1) / msec) * msec;
+        }
+        Pmove(&cg_pmove);
+        cg.q3mskOverbounceTimes[cmdNum & CMD_MASK] =
+            cg_pmove.q3mskOverbounce ? cg.predictedPlayerState.commandTime : 0;
+        moved = qtrue;
+#else
         stepBase = cg.predictedPlayerState.commandTime;
         eventBase = cg.predictedPlayerState.eventSequence;
         Pmove(&cg_pmove);
@@ -645,6 +748,7 @@ void CG_PredictPlayerState(void) {
         if (cg_pmove.stepTime == cg_pmove.cmd.serverTime && (stepBase < cg.pendingStepBase || stepBase >= cg.pendingStepEnd)) {
             CG_UpdateStepChange();
         }
+#endif
 
         CG_TouchTriggerPrediction();
 
@@ -662,6 +766,7 @@ void CG_PredictPlayerState(void) {
         cg.realPredictedValid = qtrue;
     }
 
+#ifndef CGAME_Q3A
     if (trap_GetPendingCmd(&cg_pmove.cmd)) {
         if (cg_pmove.cmd.serverTime > cg.predictedPlayerState.commandTime) {
             int eventSequence = cg.predictedPlayerState.eventSequence;
@@ -697,6 +802,7 @@ void CG_PredictPlayerState(void) {
             PM_UpdateViewAngles(&cg.predictedPlayerState, &cg_pmove.cmd);
         }
     }
+#endif
 
     cg_predictClip = qfalse;
 
@@ -712,9 +818,11 @@ void CG_PredictPlayerState(void) {
                               cg.predictedPlayerState.groundEntityNum,
                               cg.physicsTime, cg.time, cg.predictedPlayerState.origin, cg.predictedPlayerState.viewangles, cg.predictedPlayerState.viewangles);
 
+#ifndef CGAME_Q3A
     if (cg_predictLocalRailshots.integer) {
         CG_CheckAutoFire();
     }
+#endif
 
     if (cg_showmiss.integer) {
         if (cg.predictedPlayerState.eventSequence > oldPlayerState.eventSequence + MAX_PS_EVENTS) {

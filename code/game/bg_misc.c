@@ -64,8 +64,13 @@ int bg_weaponReloadTime[WP_NUM_WEAPONS] = {
     50,
     1500,
     100,
+#ifdef CGAME_Q3A
+    200,
+    400,
+#else
     300,
     100,
+#endif
     1000,
     800,
     50,
@@ -153,6 +158,7 @@ gitem_t bg_itemlist[] =
              "",
              1},
 
+#ifndef CGAME_Q3A
         {
             "item_armor_jacket",
             "sound/misc/ar2_pkup.wav",
@@ -166,6 +172,7 @@ gitem_t bg_itemlist[] =
              "",
              "",
              1},
+#endif
 
         {
             "item_health_small",
@@ -569,8 +576,13 @@ gitem_t bg_itemlist[] =
              "icons/flight",
              "Flight",
             60,
+#ifdef CGAME_Q3A
+            IT_POWERUP,
+            PW_FLIGHT,
+#else
             IT_HOLDABLE,
             HI_FLIGHT,
+#endif
              "",
              "sound/items/flight.wav"},
 
@@ -606,6 +618,20 @@ gitem_t bg_itemlist[] =
              0,
              (1 << GT_AD)},
 
+#ifdef CGAME_Q3A
+        // OSP appends green armor after the two baseq3 flags (wire index 36).
+        {
+            "item_armor_jacket",
+            "sound/misc/ar2_pkup.wav",
+            {"models/powerups/armor/armor_gre.md3", NULL, NULL, NULL},
+            "icons/iconr_green",
+            "Green Armor",
+            25,
+            IT_ARMOR,
+            0,
+            "",
+            ""},
+#else
         {
             "holdable_kamikaze",
             "sound/items/holdable.wav",
@@ -907,6 +933,7 @@ gitem_t bg_itemlist[] =
              "",
              ""},
 
+#endif
         {NULL}};
 
 int bg_numItems = ARRAY_LEN(bg_itemlist) - 1;
@@ -1000,50 +1027,18 @@ gitem_t* BG_FindItem(const char* pickupName) {
     return NULL;
 }
 
-static const char* bg_weaponFlagNames[] = {
-    "g",
-    "mg",
-    "sg",
-    "gl",
-    "rl",
-    "lg",
-    "rg",
-    "pg",
-    "bfg",
-    "gh",
-    "ng",
-    "pl",
-    "cg",
-    "hmg"
-};
-
-int BG_ParseWeaponStringtoFlag(char* string) {
-    const char* token;
-    int mask = 0;
-    int count;
-    int i;
-
-    for (count = 0; count < 16; count++) {
-        token = COM_ParseExt(&string, qtrue);
-        if (!token[0]) {
-            break;
-        }
-        for (i = 0; i < (int)ARRAY_LEN(bg_weaponFlagNames); i++) {
-            if (bg_weaponFlagNames[i] && !Q_stricmp(token, bg_weaponFlagNames[i])) {
-                mask |= 1 << (i + 1);
-            }
-        }
-    }
-
-    return mask;
-}
-
 qboolean BG_PlayerTouchesItem(playerState_t* ps, entityState_t* item, int atTime, int itemHeight) {
+#ifndef CGAME_Q3A
     const gitem_t* it;
+#endif
     vec3_t origin;
 
     BG_EvaluateTrajectory(&item->pos, atTime, origin);
 
+#ifdef CGAME_Q3A
+    return ps->origin[0] - origin[0] <= 44 && ps->origin[0] - origin[0] >= -50 &&
+           fabsf(ps->origin[1] - origin[1]) <= 36 && fabsf(ps->origin[2] - origin[2]) <= 36;
+#else
     it = &bg_itemlist[item->modelindex];
     if (it->giType == IT_TEAM && it->giTag >= PW_REDFLAG && it->giTag <= PW_NEUTRALFLAG) {
         itemHeight = 35;
@@ -1054,6 +1049,7 @@ qboolean BG_PlayerTouchesItem(playerState_t* ps, entityState_t* item, int atTime
     }
 
     return qtrue;
+#endif
 }
 
 qboolean BG_IsRoundBasedGameType(int gametype) {
@@ -1111,19 +1107,28 @@ qboolean BG_CanItemBeGrabbed(int atTime, int warmupTime, int armorTiered, int we
         Com_Error(ERR_DROP, "BG_CanItemBeGrabbed: index out of range");
     }
 
+#ifndef CGAME_Q3A
     if (ent->modelindex2 != 0 &&
         atTime < ent->time + 1000 &&
         ps->clientNum == ent->clientNum) {
         return qfalse;
     }
+#endif
 
     item = &bg_itemlist[ent->modelindex];
 
     switch (item->giType) {
         case IT_WEAPON:
+#ifdef CGAME_Q3A
+            return qtrue;
+#else
             return BG_CanWeaponBeGrabbed(ent, ps, weaponRespawn);
+#endif
 
         case IT_AMMO:
+#ifdef CGAME_Q3A
+            return ps->ammo[item->giTag] < 200;
+#else
             if (gametype != GT_DOMINATION) {
                 if (item->giTag != WP_NUM_WEAPONS) {
                     return (qboolean)(ps->ammo[item->giTag] < maxAmmoStandard[item->giTag]);
@@ -1138,6 +1143,7 @@ qboolean BG_CanItemBeGrabbed(int atTime, int warmupTime, int armorTiered, int we
                 return qfalse;
             }
             break;
+#endif
 
         case IT_ARMOR:
             if (armorTiered == 0) {
@@ -1371,6 +1377,9 @@ char* eventnames[] = {
     "EV_FOOTSPLASH",
     "EV_FOOTWADE",
     "EV_SWIM",
+#ifdef CGAME_Q3A
+    "EV_STEP_4", "EV_STEP_8", "EV_STEP_12", "EV_STEP_16",
+#endif
     "EV_FALL_SHORT",
     "EV_FALL_MEDIUM",
     "EV_FALL_FAR",
@@ -1384,7 +1393,9 @@ char* eventnames[] = {
     "EV_GLOBAL_ITEM_PICKUP",
     "EV_NOAMMO",
     "EV_CHANGE_WEAPON",
+#ifndef CGAME_Q3A
     "EV_DROP_WEAPON",
+#endif
     "EV_FIRE_WEAPON",
     "EV_USE_ITEM0",
     "EV_USE_ITEM1",
@@ -1422,12 +1433,16 @@ char* eventnames[] = {
     "EV_DEATH1",
     "EV_DEATH2",
     "EV_DEATH3",
+#ifndef CGAME_Q3A
     "EV_DROWN",
+#endif
     "EV_OBITUARY",
     "EV_POWERUP_QUAD",
     "EV_POWERUP_BATTLESUIT",
     "EV_POWERUP_REGEN",
+#ifndef CGAME_Q3A
     "EV_POWERUP_ARMORREGEN",
+#endif
     "EV_GIB_PLAYER",
     "EV_SCOREPLUM",
     "EV_PROXIMITY_MINE_STICK",
@@ -1439,6 +1454,9 @@ char* eventnames[] = {
     "EV_JUICED",
     "EV_LIGHTNINGBOLT",
     "EV_DEBUG_LINE",
+#ifdef CGAME_Q3A
+    "EV_STOPLOOPINGSOUND",
+#endif
     "EV_TAUNT",
     "EV_TAUNT_YES",
     "EV_TAUNT_NO",
@@ -1465,6 +1483,9 @@ char* eventnames[] = {
     "EV_AWARD",
     "EV_INFECTED",
     "EV_NEW_HIGH_SCORE",
+#ifdef CGAME_Q3A
+    "EV_DROP_WEAPON", "EV_DROWN", "EV_POWERUP_ARMORREGEN",
+#endif
 };
 
 void trap_Cvar_VariableStringBuffer(const char* var_name, char* buffer, int bufsize);

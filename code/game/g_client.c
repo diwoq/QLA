@@ -870,8 +870,8 @@ void ClientUserinfoChanged(int clientNum) {
         trap_DropClient(clientNum, "Invalid userinfo");
     }
 
-    client->pers.ioqlClient = (qboolean)(Info_ValueForKey(userinfo, "ioql")[0] != '\0');
-    g_ioqlVersion[clientNum] = BG_IoqlVersion(Info_ValueForKey(userinfo, "ioql"));
+    client->pers.ioqlClient = (qboolean)(Info_ValueForKey(userinfo, "qla")[0] != '\0');
+    g_ioqlVersion[clientNum] = BG_IoqlVersion(Info_ValueForKey(userinfo, "qla"));
     g_drawSpectators[clientNum] = (qboolean)(atoi(Info_ValueForKey(userinfo, "ch_drawSpectators")) != 0);
 
     client->pers.autoaction = atoi(Info_ValueForKey(userinfo, "cg_autoAction")) | g_autoAction.integer;

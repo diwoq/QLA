@@ -657,7 +657,11 @@ static const vec4_t cg_damagePlumWeaponColors[16] = {
 };
 
 static void CG_SetDamagePlumColor(floatingEffect_t* fx, int damage, int weapon) {
-    switch (cg_damagePlumColorStyle.integer) {
+    int style = cg_damagePlumColorStyle.integer;
+    if (style == 3 && weapon == WP_NONE) {
+        style = 1;
+    }
+    switch (style) {
     case 4:
         CG_ParseHexRGB(cg_damagePlumColor.string, fx->color);
         fx->color[3] = 1.0f;
@@ -879,16 +883,24 @@ static void CG_DamagePlumPendingFrame(void) {
     }
 }
 
+#ifdef CGAME_Q3A
+void CG_Q3ADamagePlum(int damage, const vec3_t org) {
+    if (damage > 0 && Com_ParseWeaponStringToMask(cg_damagePlum.string)) {
+        CG_SpawnDamagePlum(damage, WP_NONE, org);
+    }
+}
+#endif
+
 void CG_DamagePlum(int damage, int weapon, vec3_t org) {
     floatingEffect_t* fx;
     int i, stackTime;
     qboolean multiHit, stacks;
 
-    if (weapon < 0 || weapon >= 16 || !(BG_ParseWeaponStringtoFlag(cg_damagePlum.string) & (1 << weapon))) {
+    if (weapon < 0 || weapon >= 16 || !(Com_ParseWeaponStringToMask(cg_damagePlum.string) & (1 << weapon))) {
         return;
     }
 
-    stacks = (BG_ParseWeaponStringtoFlag(cg_damagePlumStackWeapons.string) & (1 << weapon)) ? qtrue : qfalse;
+    stacks = (Com_ParseWeaponStringToMask(cg_damagePlumStackWeapons.string) & (1 << weapon)) ? qtrue : qfalse;
 
     switch (stacks ? cg_damagePlumStack.integer : 0) {
     case 3:

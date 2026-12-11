@@ -599,6 +599,9 @@ typedef struct {
     playerState_t predictedPlayerState;
     playerState_t realPredictedPlayerState;
     qboolean realPredictedValid;
+#ifdef CGAME_Q3A
+    int q3mskOverbounceTimes[CMD_BACKUP];
+#endif
     centity_t predictedPlayerEntity;
     qboolean validPPS;
     int predictedErrorTime;
@@ -1381,6 +1384,12 @@ typedef struct {
     int teamSizeMin;
     int teamForceBalance;
     int dmflags;
+#ifdef CGAME_Q3A
+    int q3aPmoveMsec;
+    qboolean q3aFreeze;
+    q3aPhysics_t q3aPhysics;
+    qboolean q3aSynchronousClients;
+#endif
     int fraglimit;
     int capturelimit;
     int scorelimit;
@@ -1857,6 +1866,9 @@ extern vmCvar_t cg_allowTaunt;
 extern vmCvar_t cg_damageReport;
 
 const char* CG_ConfigString(int index);
+#ifdef CGAME_Q3A
+int CG_Q3AConfigIndex(int index, qboolean fromServer);
+#endif
 const char* CG_Argv(int arg);
 
 void QDECL CG_Printf(const char* msg, ...) __attribute__((format(printf, 1, 2)));
@@ -2154,6 +2166,9 @@ void CG_LightningBoltBeam(vec3_t start, vec3_t end);
 
 void CG_ScorePlum(int client, vec3_t org, int score);
 void CG_DamagePlum(int damage, int weapon, vec3_t org);
+#ifdef CGAME_Q3A
+void CG_Q3ADamagePlum(int damage, const vec3_t org);
+#endif
 void CG_DamagePlumKill(void);
 
 floatingEffect_t* CG_AllocFloatingEffect(void);
@@ -2483,3 +2498,6 @@ extern vmCvar_t cg_damageSound;
 extern vmCvar_t cg_stackHitSounds;
 extern vmCvar_t cg_stackHitSoundsTimeout;
 void CG_OSP_HitBeepDamage(int damage);
+#ifdef CGAME_Q3A
+void CG_Q3AFragSound(void);
+#endif

@@ -870,7 +870,7 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 	int count, plyrs, nameWidth, locWidth;
 	int x, w, xx, ret;
 	int i, j, len;
-	int clientNum, health, armor, location;
+	int clientNum, health, armor, location, weapon, powerups;
 	const char* p;
 	vec4_t hcolor;
 	clientInfo_t* ci;
@@ -959,17 +959,37 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 
 	for (i = 0; i < count; i++) {
 		cent = &cg_entities[sortedTeamPlayers[i]];
+#ifdef CGAME_Q3A
+		clientNum = sortedTeamPlayers[i];
+		ci = cgs.clientinfo + clientNum;
+		weapon = ci->curWeapon;
+		powerups = ci->powerups;
+#else
 		clientNum = cent->currentState.clientNum;
+		ci = cgs.clientinfo + clientNum;
+		weapon = cent->currentState.weapon;
+		powerups = cent->currentState.powerups;
+#endif
 		if (clientNum == cg.snap->ps.clientNum) {
 			health = cg.snap->ps.stats[STAT_HEALTH];
 			armor = cg.snap->ps.stats[STAT_ARMOR];
+#ifdef CGAME_Q3A
+			location = ci->location;
+			weapon = cg.snap->ps.weapon;
+#else
 			location = cg.snap->ps.location;
+#endif
 		} else {
+#ifdef CGAME_Q3A
+			health = ci->health;
+			armor = ci->armor;
+			location = ci->location;
+#else
 			health = cent->currentState.health;
 			armor = cent->currentState.armor;
 			location = cent->currentState.location;
+#endif
 		}
-		ci = cgs.clientinfo + clientNum;
 		if (!ci->infoValid || ci->team != cg.snap->ps.persistant[PERS_TEAM] || clientNum == skipClient) {
 			continue;
 		}
@@ -984,7 +1004,7 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 		CG_DrawText(x + unit, textY, 1, size, hcolor, name, 0, 20, ITEM_TEXTSTYLE_SHADOWED);
 
 		xx = x + unit * 2 + nameWidth;
-		if (cent->currentState.powerups & (1 << PW_FREEZE)) {
+		if (powerups & (1 << PW_FREEZE)) {
 			hcolor[0] = 0.2f;
 			hcolor[1] = 0.2f;
 			hcolor[2] = 0.75f;
@@ -1007,9 +1027,9 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 		CG_DrawText(xx + unit * 3, textY, 2, size, hcolor, armorStr, 0, 0, ITEM_TEXTSTYLE_SHADOWED);
 
 		xx += unit * 6;
-		if (!(cent->currentState.powerups & (1 << PW_FREEZE))) {
-			if (cg_weapons[cent->currentState.weapon].weaponIcon) {
-				CG_DrawPic(xx, y, unit, unit, cg_weapons[cent->currentState.weapon].weaponIcon);
+		if (!(powerups & (1 << PW_FREEZE))) {
+			if (weapon >= WP_NONE && weapon < WP_NUM_WEAPONS && cg_weapons[weapon].weaponIcon) {
+				CG_DrawPic(xx, y, unit, unit, cg_weapons[weapon].weaponIcon);
 			} else {
 				CG_DrawPic(xx, y, unit, unit, cgs.media.deferShader);
 			}
@@ -1030,7 +1050,7 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 			xx = x + w - unit;
 		}
 		for (j = 1; j <= PW_NUM_POWERUPS; j++) {
-			if (!(cent->currentState.powerups & (1 << j)) || j == PW_FLIGHT || j == PW_FREEZE) {
+			if (!(powerups & (1 << j)) || j == PW_FLIGHT || j == PW_FREEZE) {
 				continue;
 			}
 			item = BG_FindItemForPowerup(j);
@@ -4233,12 +4253,12 @@ static void CG_DrawVersion(void) {
 	char build[32];
 	char* s;
 
-	trap_Cvar_VariableStringBuffer("ioql", version, sizeof(version));
+	trap_Cvar_VariableStringBuffer("qla", version, sizeof(version));
 	if (!version[0]) {
 		return;
 	}
 	trap_Cvar_VariableStringBuffer("ioql_build", build, sizeof(build));
-	s = build[0] ? va("ioquakezero %s (%s)", version, build) : va("ioquakezero %s", version);
+	s = build[0] ? va(CLIENT_WINDOW_TITLE " %s (%s)", version, build) : va(CLIENT_WINDOW_TITLE " %s", version);
 	CG_SetWidescreen(WIDESCREEN_LEFT);
 	CG_DrawText(2.0f, 478.0f, 2, 0.16f, faint, s, 0, 0, 0);
 	CG_SetWidescreen(WIDESCREEN_STRETCH);

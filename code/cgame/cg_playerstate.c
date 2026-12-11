@@ -259,6 +259,17 @@ static int cg_ospKillHitTime;
 static int cg_ospStackedDamage;
 static int cg_ospLastHitTime;
 
+#ifdef CGAME_Q3A
+void CG_Q3AFragSound(void) {
+    int index = cg_killBeep.integer - 1;
+
+    if (index >= 0 && index < ARRAY_LEN(cgs.media.killBeepSounds) &&
+        cgs.media.killBeepSounds[index] && s_killBeepVolume.value > 0) {
+        cg_ospKillHitTime = cg.time;
+        trap_S_StartLocalSoundVolume(cgs.media.killBeepSounds[index], CHAN_LOCAL_SOUND, s_killBeepVolume.value);
+    }
+}
+#else
 static sfxHandle_t CG_HitBeepSound(const playerState_t* ps) {
     int tier = ps->generic1 >> 6;
 
@@ -279,19 +290,33 @@ static sfxHandle_t CG_HitBeepSound(const playerState_t* ps) {
             return cgs.media.hitSounds[0];
     }
 }
+#endif
 
 static void CG_CheckHitSounds(const playerState_t* ps, const playerState_t* ops) {
     if (ps->persistant[PERS_HITS] > ops->persistant[PERS_HITS]) {
+#ifdef CGAME_Q3A
+        // Q3A reports the target's health and armor here. Only an obituary confirms a frag.
+        if (cg.time == cg_ospKillHitTime) {
+            return;
+        }
+#else
         if (cg_killBeep.integer >= 1 &&
             ps->persistant[PERS_ATTACKEE_ARMOR] > ops->persistant[PERS_ATTACKEE_ARMOR]) {
             cg_ospKillHitTime = cg.time;
             trap_S_StartLocalSoundVolume(cgs.media.killBeepSounds[cg_killBeep.integer - 1],
                                          CHAN_LOCAL_SOUND, s_killBeepVolume.value);
-        } else if (cg_hitBeep.integer == 10) {
+            return;
+        }
+#endif
+        if (cg_hitBeep.integer == 10) {
             trap_S_StartLocalSound(cgs.media.ospHitSounds[2][0], CHAN_LOCAL_SOUND);
         } else if (cg_hitBeep.integer >= 4) {
         } else if (cg_hitBeep.integer) {
+#ifdef CGAME_Q3A
+            trap_S_StartLocalSound(cgs.media.hitSounds[1], CHAN_LOCAL_SOUND);
+#else
             trap_S_StartLocalSound(CG_HitBeepSound(ps), CHAN_LOCAL_SOUND);
+#endif
         }
     } else if (ps->persistant[PERS_HITS] < ops->persistant[PERS_HITS] && cg_hitBeep.integer) {
         trap_S_StartLocalSound(cgs.media.hitTeamSound, CHAN_LOCAL_SOUND);

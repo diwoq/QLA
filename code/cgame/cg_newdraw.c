@@ -3854,7 +3854,9 @@ static void CG_DrawTeamPlayersLeft(int team, rectDef_t *rect, float scale, vec4_
     } else if (team == TEAM_BLUE) {
         left = cgs.teamCountBlue;
     }
-    CG_DrawText(rect->x, rect->y, 0, scale, color, va("%d", left), 0, 0, textStyle);
+    if (left >= 0) {
+        CG_DrawText(rect->x, rect->y, 0, scale, color, va("%d", left), 0, 0, textStyle);
+    }
 }
 
 static void CG_DrawOwnTeamPlayersLeft(int useOwnTeam, rectDef_t *rect, float scale, vec4_t color, int textStyle) {
@@ -3897,6 +3899,11 @@ static void CG_DrawAdvert(rectDef_t *rect, vec4_t color, qhandle_t iconShader, i
 void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y, int ownerDraw, int ownerDrawFlags, int align, float special, float scale, vec4_t color, qhandle_t shader, int textStyle, int fontIndex) {
     rectDef_t rect;
     int depth;
+    qboolean drawPlayersLeft = cgs.gametype == GT_CA || cgs.gametype == GT_FREEZE ||
+                               cgs.gametype == GT_AD || cgs.gametype == GT_RR;
+#ifdef CGAME_Q3A
+    drawPlayersLeft = drawPlayersLeft || cgs.q3aFreeze;
+#endif
 
     if (cg_drawStatus.integer == 0) {
         return;
@@ -4176,14 +4183,12 @@ void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y
             CG_DrawTeamColorized(&rect, color, shader);
             break;
         case CG_TEAM_PLYR_COUNT:
-            if (cgs.gametype == GT_CA || cgs.gametype == GT_FREEZE ||
-                cgs.gametype == GT_AD || cgs.gametype == GT_RR) {
+            if (drawPlayersLeft) {
                 CG_DrawOwnTeamPlayersLeft(1, &rect, scale, color, textStyle);
             }
             break;
         case CG_ENEMY_PLYR_COUNT:
-            if (cgs.gametype == GT_CA || cgs.gametype == GT_FREEZE ||
-                cgs.gametype == GT_AD || cgs.gametype == GT_RR) {
+            if (drawPlayersLeft) {
                 CG_DrawOwnTeamPlayersLeft(0, &rect, scale, color, textStyle);
             }
             break;
@@ -4337,14 +4342,12 @@ void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y
             CG_DrawPlayerCount2(&rect, TEAM_BLUE, scale, color, textStyle, align);
             break;
         case CG_RED_CLAN_PLYRS:
-            if (cgs.gametype == GT_CA || cgs.gametype == GT_FREEZE ||
-                cgs.gametype == GT_AD || cgs.gametype == GT_RR) {
+            if (drawPlayersLeft) {
                 CG_DrawTeamPlayersLeft(TEAM_RED, &rect, scale, color, textStyle);
             }
             break;
         case CG_BLUE_CLAN_PLYRS:
-            if (cgs.gametype == GT_CA || cgs.gametype == GT_FREEZE ||
-                cgs.gametype == GT_AD || cgs.gametype == GT_RR) {
+            if (drawPlayersLeft) {
                 CG_DrawTeamPlayersLeft(TEAM_BLUE, &rect, scale, color, textStyle);
             }
             break;
