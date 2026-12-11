@@ -963,7 +963,7 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 		clientNum = sortedTeamPlayers[i];
 		ci = cgs.clientinfo + clientNum;
 		weapon = ci->curWeapon;
-		powerups = ci->powerups;
+		powerups = ci->q3aPowerups;
 #else
 		clientNum = cent->currentState.clientNum;
 		ci = cgs.clientinfo + clientNum;

@@ -495,7 +495,7 @@ static void CG_ParseScores(void) {
         }
         cgs.clientinfo[sp->client].score = sp->score;
 #ifdef CGAME_Q3A
-        cgs.clientinfo[sp->client].powerups = powerups;
+        cgs.clientinfo[sp->client].q3aPowerups = powerups;
 #endif
         sp->team = cgs.clientinfo[sp->client].team;
     }
@@ -530,7 +530,7 @@ static void CG_ParseTeamInfo(void) {
         cgs.clientinfo[client].health = atoi(CG_Argv(row + 2));
         cgs.clientinfo[client].armor = atoi(CG_Argv(row + 3));
         cgs.clientinfo[client].curWeapon = atoi(CG_Argv(row + 4));
-        cgs.clientinfo[client].powerups = atoi(CG_Argv(row + 5));
+        cgs.clientinfo[client].q3aPowerups = atoi(CG_Argv(row + 5));
 #endif
     }
 }

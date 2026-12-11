@@ -421,6 +421,9 @@ typedef struct {
     int teamTask;
     qboolean teamLeader;
     qboolean ready;
+#ifdef CGAME_Q3A
+    int q3aPowerups;
+#endif
 
     int medkitUsageTime;
     int invulnerabilityStartTime;
