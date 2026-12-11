@@ -18,11 +18,24 @@ jobs:
       with:
         fetch-depth: 0
         persist-credentials: false
-    - name: Revisar
+    - name: Check commits
       env:
         CONTROL_PATRONES: ${{ secrets.CONTROL_PATRONES }}
         EVENTO: ${{ github.event_name }}
         BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         CABEZA: ${{ github.event.pull_request.head.sha || github.sha }}
         MODO: ${{ github.event.repository.private && 'privado' || 'publico' }}
-      run: python3 .github/control.py "$MODO"
+      run: |
+        if [[ "$MODO" == privado && "$EVENTO" == push && -z "$CONTROL_PATRONES" ]]; then
+          base="$BASE"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base=$(git log -1 --format=%P "$CABEZA" | cut -d' ' -f1)
+          fi
+          if [[ -z "$base" ]]; then
+            base=$(git hash-object -t tree /dev/null)
+          fi
+          echo "::notice::No custom Control patterns are configured for this private repository. Running Git diff checks."
+          git diff --check "$base" "$CABEZA"
+        else
+          python3 .github/control.py "$MODO"
+        fi
