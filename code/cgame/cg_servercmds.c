@@ -596,6 +596,7 @@ void CG_ParseServerinfo(void) {
     cgs.gametype = atoi(Info_ValueForKey(info, "g_gametype"));
 #ifdef CGAME_Q3A
     CG_ParseQ3APhysics();
+    cgs.q3aClanArena = cgs.gametype == Q3A_GT_OSP_CLAN_ARENA;
     if (cgs.gametype == 4) {
         cgs.gametype = GT_CTF;
     } else if (cgs.gametype == 2) {
