@@ -8228,17 +8228,6 @@ static void vk_reflex_sleep( void )
 	}
 }
 
-void vk_low_latency_flash( void )
-{
-	if ( !vk.lowLatency2 || ( glConfig.smpActive && !r_lowLatency->integer ) ) {
-		return;
-	}
-
-	R_WaitRenderThread();
-
-	vk_latency_marker( VK_LATENCY_MARKER_TRIGGER_FLASH_NV );
-}
-
 static qboolean vk_pacing_enabled( void )
 {
 	return ( r_lowLatency->integer > 1 || ( r_lowLatency->integer == 1 && !vk.antiLag ) ) ? qtrue : qfalse;
