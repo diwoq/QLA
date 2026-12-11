@@ -27,7 +27,8 @@
     </ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
-    <ProjectGuid>{C878E295-CB82-4B40-8ECF-5CE5525466FA}</ProjectGuid>
+    <ProjectGuid Condition="'$(BuildQ3ACgame)' != 'true'">{C878E295-CB82-4B40-8ECF-5CE5525466FA}</ProjectGuid>
+    <ProjectGuid Condition="'$(BuildQ3ACgame)' == 'true'">{C17C43F9-CC8C-4CB1-A208-5854917D413D}</ProjectGuid>
     <RootNamespace>cgame</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
@@ -585,6 +586,14 @@
   <ItemGroup>
     <None Include="cgame.def" />
   </ItemGroup>
+  <ItemDefinitionGroup Condition="'$(BuildQ3ACgame)' == 'true'">
+    <ClCompile>
+      <PreprocessorDefinitions>CGAME_Q3A;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <ModuleDefinitionFile>.\cgame.def</ModuleDefinitionFile>
+    </Link>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
