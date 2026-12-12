@@ -782,6 +782,13 @@ static void CG_DamagePlumTrackFiring(void) {
 static qboolean CG_DamagePlumStackOver(int weapon, int lastHit) {
     int grace = 100 + (cg.snap ? cg.snap->ping : 0);
 
+#ifdef CGAME_Q3A
+    // Event 83 has no weapon. Its stack ends when the hit window expires.
+    if (weapon == WP_NONE) {
+        return qfalse;
+    }
+#endif
+
     if (grace > 300) {
         grace = 300;
     }
@@ -798,7 +805,7 @@ static int cg_plumGrowIndex = -1;
 static int cg_plumGrowLastHit;
 static int cg_plumGrowWeapon;
 
-static void CG_GrowDamagePlum(int damage, int weapon, vec3_t org) {
+static void CG_GrowDamagePlum(int damage, int weapon, const vec3_t org) {
     int window = CG_DamagePlumWindow();
     floatingEffect_t* fx = NULL;
 
@@ -883,24 +890,10 @@ static void CG_DamagePlumPendingFrame(void) {
     }
 }
 
-#ifdef CGAME_Q3A
-void CG_Q3ADamagePlum(int damage, const vec3_t org) {
-    if (damage > 0 && Com_ParseWeaponStringToMask(cg_damagePlum.string)) {
-        CG_SpawnDamagePlum(damage, WP_NONE, org);
-    }
-}
-#endif
-
-void CG_DamagePlum(int damage, int weapon, vec3_t org) {
+static void CG_ShowDamagePlum(int damage, int weapon, const vec3_t org, qboolean stacks) {
     floatingEffect_t* fx;
     int i, stackTime;
-    qboolean multiHit, stacks;
-
-    if (weapon < 0 || weapon >= 16 || !(Com_ParseWeaponStringToMask(cg_damagePlum.string) & (1 << weapon))) {
-        return;
-    }
-
-    stacks = (Com_ParseWeaponStringToMask(cg_damagePlumStackWeapons.string) & (1 << weapon)) ? qtrue : qfalse;
+    qboolean multiHit;
 
     switch (stacks ? cg_damagePlumStack.integer : 0) {
     case 3:
@@ -960,6 +953,25 @@ void CG_DamagePlum(int damage, int weapon, vec3_t org) {
     if (fx) {
         fx->stacks = stacks;
     }
+}
+
+#ifdef CGAME_Q3A
+void CG_Q3ADamagePlum(int damage, const vec3_t org) {
+    if (damage > 0 && Com_ParseWeaponStringToMask(cg_damagePlum.string)) {
+        CG_ShowDamagePlum(damage, WP_NONE, org, cg_damagePlumStack.integer != 0 ? qtrue : qfalse);
+    }
+}
+#endif
+
+void CG_DamagePlum(int damage, int weapon, vec3_t org) {
+    qboolean stacks;
+
+    if (weapon < 0 || weapon >= 16 || !(Com_ParseWeaponStringToMask(cg_damagePlum.string) & (1 << weapon))) {
+        return;
+    }
+
+    stacks = (Com_ParseWeaponStringToMask(cg_damagePlumStackWeapons.string) & (1 << weapon)) ? qtrue : qfalse;
+    CG_ShowDamagePlum(damage, weapon, org, stacks);
 }
 
 localEntity_t* CG_MakeExplosion(vec3_t origin, vec3_t dir, qhandle_t hModel, qhandle_t shader, int msec, qboolean isSprite) {
