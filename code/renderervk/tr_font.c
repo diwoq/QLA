@@ -652,13 +652,15 @@ static int R_Font_ResolveId( int fontIndex ) {
 	return fontIndexToId[fontIndex];
 }
 
-static void R_Font_SetColorCodes( void ) {
+static int R_Font_SetColorCodes( void ) {
 	static cvar_t *extendedColors;
+	int osp = ri.Cvar_VariableIntegerValue("cl_ospText");
 
 	if ( !extendedColors ) {
 		extendedColors = ri.Cvar_Get( "cl_extendedColors", "1", CVAR_ROM );
 	}
-	fonsSetExtendedColors( extendedColors->integer );
+	fonsSetColorCodes(extendedColors->integer, osp, osp ? ri.Milliseconds() : 0);
+	return osp;
 }
 
 void RE_Font_DrawString( int x, int y, const char *text, int fontIndex, float scale, int limit, float *maxX, int flags ) {
@@ -675,11 +677,12 @@ void RE_Font_DrawString( int x, int y, const char *text, int fontIndex, float sc
 	fonsSetBlur( fontContext, 0.0f );
 	fonsSetColor( fontContext, R_Font_PackColor( g_fontColor2D ) );
 
-	if ( limit > 0 && (int)strlen( text ) > limit ) {
+	if (R_Font_SetColorCodes() && limit > 0 && !(flags & (TEXT_LITERAL | TEXT_CONSOLE_COLORS))) {
+	    end = text + Q_OSPTextByteLimit(text, limit);
+	} else if (limit > 0 && (int)strlen(text) > limit) {
 		end = text + limit;
 	}
 
-	R_Font_SetColorCodes();
 	fonsDrawText( fontContext, (float)x, (float)y, text, end, flags, maxX );
 }
 
@@ -702,9 +705,10 @@ void RE_TextBounds( const char *text, int start, int fontIndex, float scale, int
 	fonsSetBlur( fontContext, 0.0f );
 
 	str = text + ( start > 0 ? start : 0 );
-	end = limit > 0 ? str + limit : NULL;
-
-	R_Font_SetColorCodes();
+	if (R_Font_SetColorCodes() && limit > 0)
+	    end = str + Q_OSPTextByteLimit(str, limit);
+	else
+	    end = (limit > 0) ? str + MIN(limit, (int)strlen(str)) : NULL;
 	fonsTextBounds( fontContext, 0.0f, 0.0f, str, end, extents );
 	fonsVertMetrics( fontContext, &extents[4], NULL, NULL );
 }

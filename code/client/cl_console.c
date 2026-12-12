@@ -32,7 +32,8 @@ int g_console_field_width = 119;
 #define CON_CELL_HEIGHT 24
 #define CON_FONT_SCALE 2.1597f
 #define CON_TEXT_LITERAL 0x40000000
-#define CON_LINEBUFFER 0x800
+#define CON_LINEBUFFER (CON_MAXLINEWIDTH * 9 + 1)
+#define CON_RGB_COLOR 0x1000000
 
 #define CON_MAXLINEWIDTH 1000
 
@@ -80,7 +81,7 @@ typedef struct {
 typedef struct {
     qboolean initialized;
 
-    short text[CON_TEXTSIZE];
+    uint64_t text[CON_TEXTSIZE];
     int current;
     int x;
     int display;
@@ -252,6 +253,13 @@ static void Con_UpdateColors(void) {
 }
 
 static const float* Con_ColorFromCode(int code) {
+    static vec4_t rgb = {0, 0, 0, 1};
+
+    if (code & CON_RGB_COLOR) {
+        Q_UnpackRGB(code & 0xffffff, rgb);
+        return rgb;
+    }
+
     switch (code) {
         case CON_COLOR_CVAR:
             return con_colors[CC_CVAR].color;
@@ -329,7 +337,7 @@ static const char* const conLinkTlds[] = {
     "ua", "cz", "eu", "us", "ca", "au", "nz", "jp", "kr", "cn", "in", NULL
 };
 
-static int Con_TextChar(const short* text, int width, int i) {
+static int Con_TextChar(const uint64_t* text, int width, int i) {
     return (i >= 0 && i < width) ? (text[i] & 0xff) : 0;
 }
 
@@ -337,7 +345,7 @@ static qboolean Con_HostChar(int c) {
     return (isalnum(c) || c == '-') ? qtrue : qfalse;
 }
 
-static int Con_SchemeLength(const short* text, int width, int start) {
+static int Con_SchemeLength(const uint64_t* text, int width, int start) {
     static const char* const schemes[] = {"https://", "http://"};
     int i, n;
 
@@ -354,7 +362,7 @@ static int Con_SchemeLength(const short* text, int width, int start) {
     return 0;
 }
 
-static qboolean Con_BareHost(const short* text, int width, int start, int end) {
+static qboolean Con_BareHost(const uint64_t* text, int width, int start, int end) {
     char tld[16];
     int i, k, labelStart = start, dots = 0, tldLen;
 
@@ -398,7 +406,7 @@ static qboolean Con_BareHost(const short* text, int width, int start, int end) {
     return qfalse;
 }
 
-static int Con_LinkLength(const short* text, int width, int start, qboolean* bare) {
+static int Con_LinkLength(const uint64_t* text, int width, int start, qboolean* bare) {
     int prev = Con_TextChar(text, width, start - 1);
     int scheme, len;
 
@@ -430,7 +438,7 @@ static int Con_LinkLength(const short* text, int width, int start, qboolean* bar
     return len;
 }
 
-static int Con_CellColumn(const short* text, int x) {
+static int Con_CellColumn(const uint64_t* text, int x) {
     int i, col = 0;
 
     for (i = 1; i <= x; i++) {
@@ -441,7 +449,7 @@ static int Con_CellColumn(const short* text, int x) {
     return col;
 }
 
-static void Con_RowLinks(const short* text, int width, float x0, float y, float adv, float asc, float cellH) {
+static void Con_RowLinks(const uint64_t* text, int width, float x0, float y, float adv, float asc, float cellH) {
     static const vec4_t underline = {0.86f, 0.86f, 0.90f, 0.90f};
     int x, len, i, n;
     qboolean bare;
@@ -753,7 +761,7 @@ static int Con_BottomRow(void) {
 }
 
 static void Con_GetLineText(int line, char* out, int outSize) {
-    const short* const text = con.text + (line % con.totallines) * con.linewidth;
+    const uint64_t* const text = con.text + (line % con.totallines) * con.linewidth;
     int i, n;
 
     n = con.linewidth < outSize - 1 ? con.linewidth : outSize - 1;
@@ -873,7 +881,7 @@ void Con_Clear_f(void) {
 
 void Con_Dump_f(void) {
     int l, x, i;
-    short* line;
+    uint64_t* line;
     fileHandle_t f;
     int bufferlen;
     char* buffer;
@@ -950,7 +958,7 @@ void Con_ClearNotify(void) {
 
 void Con_CheckResize(void) {
     int i, j, width, oldwidth, oldtotallines, numlines, numchars, oldcurrent;
-    short tbuf[CON_TEXTSIZE];
+    uint64_t* tbuf;
 
     con.xadjust = 0;
     if (con_scale) {
@@ -970,12 +978,11 @@ void Con_CheckResize(void) {
 
     oldcurrent = con.current;
 
-    if (width < 1)
-    {
+    /* Startup messages can reach the console before zone memory exists. */
+    if (con.linewidth < 1) {
         con.linewidth = width;
         con.totallines = CON_TEXTSIZE / con.linewidth;
         for (i = 0; i < CON_TEXTSIZE; i++)
-
             con.text[i] = (ColorIndex(COLOR_WHITE) << 8) | ' ';
     } else {
         oldwidth = con.linewidth;
@@ -992,7 +999,8 @@ void Con_CheckResize(void) {
         if (con.linewidth < numchars)
             numchars = con.linewidth;
 
-        Com_Memcpy(tbuf, con.text, CON_TEXTSIZE * sizeof(short));
+        tbuf = Z_Malloc(sizeof(con.text));
+        Com_Memcpy(tbuf, con.text, sizeof(con.text));
         for (i = 0; i < CON_TEXTSIZE; i++)
 
             con.text[i] = (ColorIndex(COLOR_WHITE) << 8) | ' ';
@@ -1008,6 +1016,7 @@ void Con_CheckResize(void) {
         }
 
         Con_ClearNotify();
+        Z_Free(tbuf);
     }
 
     con.current = con.totallines - 1;
@@ -1041,7 +1050,7 @@ void Cmd_CompleteTxtName(char* args, int argNum) {
 static void Con_Find_f(void) {
     char* search;
     int l, x, i;
-    short* line;
+    uint64_t* line;
     char text[1024];
     int matchCount = 0;
     int matchLimit;
@@ -1335,7 +1344,8 @@ void Con_Linefeed(qboolean skipnotify) {
 void CL_ConsolePrint(char* txt) {
     int y, l;
     unsigned char c;
-    unsigned short color;
+    int color;
+    qboolean osp = Cvar_VariableIntegerValue("cl_ospText") != 0;
     qboolean skipnotify = qfalse;
     int prev;
 
@@ -1418,15 +1428,36 @@ void CL_ConsolePrint(char* txt) {
             continue;
         }
 
-        if (Con_ColorCode(txt) >= 0) {
-            color = Con_ColorCode(txt);
-            txt += 2;
-            continue;
+        if (osp) {
+            int rgb;
+            int token = Q_OSPColorToken(txt, &rgb);
+            if (token) {
+                if (rgb >= 0)
+                    color = CON_RGB_COLOR | rgb;
+                txt += token;
+                continue;
+            }
+        } else {
+            int code = Con_ColorCode(txt);
+            if (code >= 0) {
+                color = code;
+                txt += 2;
+                continue;
+            }
         }
 
-        for (l = 0; l < con.linewidth; l++) {
-            if (txt[l] <= ' ') {
-                break;
+        if (osp) {
+            const char* word = txt;
+            for (l = 0; l < con.linewidth && *word > ' ';) {
+                int token = Q_OSPColorToken(word, NULL);
+                if (!token)
+                    l++;
+                word += token ? token : 1;
+            }
+        } else {
+            for (l = 0; l < con.linewidth; l++) {
+                if (txt[l] <= ' ')
+                    break;
             }
         }
 
@@ -1448,7 +1479,7 @@ void CL_ConsolePrint(char* txt) {
                     con.lineBorn[con.current % CON_ANIM_ROWS] = cls.realtime;
                 }
                 y = con.current % con.totallines;
-                con.text[y * con.linewidth + con.x] = (color << 8) | c;
+                con.text[y * con.linewidth + con.x] = ((uint64_t)color << 8) | c;
                 con.x++;
                 if (con.x >= con.linewidth)
                     Con_Linefeed(skipnotify);
@@ -1632,7 +1663,7 @@ static const float* Con_RunColor(int id) {
 
 static float conRowAlpha = 1.0f;
 
-static void Con_DrawRuns(const conMetrics_t* m, float x, float baseline, const char* chars, const short* ids, const short* cols, int count, qboolean shadow) {
+static void Con_DrawRuns(const conMetrics_t* m, float x, float baseline, const char* chars, const int* ids, const short* cols, int count, qboolean shadow) {
     char run[CON_MAXLINEWIDTH + 1];
     const int offset = shadow ? 1 : 0;
     int i = 0;
@@ -1686,8 +1717,8 @@ static void Con_DrawInputCNQ3(const conMetrics_t* m) {
     const float promptX = m->cellW;
     const float textX = promptX + m->adv;
     char chars[MAX_EDIT_LINE + 1];
-    short ids[MAX_EDIT_LINE];
-    short shadows[MAX_EDIT_LINE];
+    int ids[MAX_EDIT_LINE];
+    int shadows[MAX_EDIT_LINE];
     short cols[MAX_EDIT_LINE + 1];
     int len, drawLen, prestep, code, i;
 
@@ -1751,7 +1782,7 @@ static void Con_DrawInputCNQ3(const conMetrics_t* m) {
             code = Con_ColorCode(s);
         }
         chars[i] = *s;
-        ids[i] = (short)code;
+        ids[i] = code;
         shadows[i] = CON_RUN_SHADOW;
     }
     Con_DrawRuns(m, textX, baseline, chars, shadows, cols, drawLen, qtrue);
@@ -1923,11 +1954,11 @@ static float Con_ScrollOffset(const conMetrics_t* m) {
 static void Con_DrawRowCNQ3(const conMetrics_t* m, float x0, float y, int row, qboolean drawMark, int markStartX,
                             int markStartY, int markEndX, int markEndY) {
     char chars[CON_MAXLINEWIDTH];
-    short ids[CON_MAXLINEWIDTH];
-    short shadows[CON_MAXLINEWIDTH];
+    int ids[CON_MAXLINEWIDTH];
+    int shadows[CON_MAXLINEWIDTH];
     short cols[CON_MAXLINEWIDTH];
     const int count = MIN(con.linewidth, CON_MAXLINEWIDTH);
-    const short* text = con.text + (row % con.totallines) * con.linewidth;
+    const uint64_t* text = con.text + (row % con.totallines) * con.linewidth;
     const qboolean markRow = (drawMark && row >= markStartY && row <= markEndY) ? qtrue : qfalse;
     int x;
 
@@ -1940,7 +1971,7 @@ static void Con_DrawRowCNQ3(const conMetrics_t* m, float x0, float y, int row, q
     for (x = 0; x < count; x++) {
         const qboolean marked = (markRow && x >= markStartX && x <= markEndX) ? qtrue : qfalse;
         chars[x] = (char)(text[x] & 0xff);
-        ids[x] = marked ? CON_RUN_MKTEXT : (short)(text[x] >> 8);
+        ids[x] = marked ? CON_RUN_MKTEXT : (int)(text[x] >> 8);
         shadows[x] = marked ? CON_RUN_MKSHADOW : CON_RUN_SHADOW;
     }
     Con_TextColumns(chars, count, cols);
@@ -2130,7 +2161,7 @@ void Con_DrawSolidConsole(float frac) {
     bottom = y - m.asc + m.cellH;
 
     for (i = 0; i < rows; i++, y = (int)(y - CON_CELL_HEIGHT * s), row--) {
-        const short* text;
+        const uint64_t* text;
         qboolean markRow;
 
         if (row < 0) {
@@ -2161,7 +2192,7 @@ void Con_DrawSolidConsole(float frac) {
 
         n = 0;
         last = 0;
-        for (x = 0; x < con.linewidth && n < CON_LINEBUFFER - 2; x++) {
+        for (x = 0; x < con.linewidth; x++) {
             const int ch = text[x] & 0xff;
             int code;
 
@@ -2170,24 +2201,29 @@ void Con_DrawSolidConsole(float frac) {
                 continue;
             }
 
-            code = Con_RetailColor(text[x] >> 8);
+            code = (int)(text[x] >> 8);
+            if (!(code & CON_RGB_COLOR))
+                code = Con_RetailColor(code);
             if (markRow && x >= markStartX && x <= markEndX) {
                 code = 0;
             }
             if (code != currentColor) {
                 currentColor = code;
-                line[n++] = Q_COLOR_ESCAPE;
-                line[n++] = (char)Q_ColorCodeChar(currentColor);
+                if (code & CON_RGB_COLOR) {
+                    Com_sprintf(line + n, sizeof(line) - n, "^X%06x", (unsigned)(code & 0xffffff));
+                    n += 8;
+                } else {
+                    line[n++] = Q_COLOR_ESCAPE;
+                    line[n++] = (char)Q_ColorCodeChar(currentColor);
+                }
             }
-            if (n < CON_LINEBUFFER - 1) {
-                line[n++] = ch;
-            }
+            line[n++] = ch;
             last = n;
         }
         line[last] = '\0';
 
         re.Font_DrawString((int)(CON_CELL_WIDTH * s + con.xadjust), y, line, CON_FONT_MONO,
-                           CON_CELL_WIDTH * s * CON_FONT_SCALE, -1, NULL, 0);
+                           CON_CELL_WIDTH * s * CON_FONT_SCALE, -1, NULL, TEXT_CONSOLE_COLORS);
 
         Con_RowLinks(text, con.linewidth, CON_CELL_WIDTH * s + con.xadjust, (float)y, m.adv, m.asc, m.cellH);
         Con_DrawRowImage(row, y - m.asc, m.cellH, CON_CELL_WIDTH * s + con.xadjust, bottom);
@@ -2334,7 +2370,7 @@ static void Con_CopyMark(void) {
     Con_MarkBounds(&startX, &startY, &endX, &endY);
 
     for (y = startY; y <= endY && dst < end; y++) {
-        const short* const text = con.text + (y % con.totallines) * con.linewidth;
+        const uint64_t* const text = con.text + (y % con.totallines) * con.linewidth;
         char* lineStart;
 
         if (y > startY) {
@@ -2411,7 +2447,7 @@ qboolean Con_HandleMarkMode(qboolean ctrlDown, qboolean shiftDown, int key) {
                     qboolean skip = qtrue;
                     int y;
                     for (y = startY; y <= endY; y++) {
-                        const short* const text = con.text + (y % con.totallines) * con.linewidth;
+                        const uint64_t* const text = con.text + (y % con.totallines) * con.linewidth;
                         if ((text[con.markX] & 0xff) != ' ') {
                             skip = qfalse;
                             break;
@@ -2423,7 +2459,7 @@ qboolean Con_HandleMarkMode(qboolean ctrlDown, qboolean shiftDown, int key) {
                     con.markX--;
                 }
             } else {
-                const short* const text = con.text + (con.markY % con.totallines) * con.linewidth;
+                const uint64_t* const text = con.text + (con.markY % con.totallines) * con.linewidth;
                 while (con.markX > 0 && (text[con.markX] & 0xff) == ' ') {
                     con.markX--;
                 }

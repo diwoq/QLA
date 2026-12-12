@@ -17,6 +17,7 @@ C89.
 #include <string.h>
 #include <math.h>
 
+#include "../qcommon/q_shared.h"
 #include "tr_stbtt.h"
 #include "tr_fontstash.h"
 
@@ -134,9 +135,13 @@ static const unsigned char fons__codeColors[36][3] = {
 };
 
 static int fons__extendedColors = 0;
+static int fons__ospColors;
+static int fons__textTime;
 
-void fonsSetExtendedColors(int extended) {
-    fons__extendedColors = extended ? 1 : 0;
+void fonsSetColorCodes(int extended, int osp, int time) {
+    fons__extendedColors = extended;
+    fons__ospColors = osp;
+    fons__textTime = time;
 }
 
 static unsigned int fons__codeColor(int code) {
@@ -1002,6 +1007,47 @@ static int fons__colorCode(const char *p, const char *end) {
     return -1;
 }
 
+static int fons__colorToken(const char *p, const char *end, int consoleColors, int *rgb) {
+    int code;
+
+    if (p[0] != '^' || end - p < 2)
+        return 0;
+    if (consoleColors && p[1] == 'X' && end - p >= 8) {
+        char hex[9];
+        int value;
+
+        memcpy(hex, p, 8);
+        hex[8] = '\0';
+        if (Q_OSPColorToken(hex, &value) == 8) {
+            if (rgb)
+                *rgb = ((value & 255) << 16) | (value & 0x00ff00) | ((value >> 16) & 255);
+            return 8;
+        }
+    }
+    if (!consoleColors && fons__ospColors) {
+        char token[9];
+        int len = 2;
+
+        if (p[1] == 'x' || p[1] == 'X')
+            len = (int)MIN(end - p, 8);
+        memcpy(token, p, len);
+        token[len] = '\0';
+        len = Q_OSPColorToken(token, rgb);
+        if (len && rgb && *rgb >= 0) {
+            int value = *rgb;
+            *rgb = ((value & 255) << 16) | (value & 0x00ff00) | ((value >> 16) & 255);
+        }
+        return len;
+    }
+
+    code = fons__colorCode(p, end);
+    if (code < 0)
+        return 0;
+    if (rgb)
+        *rgb = (int)fons__codeColor(code);
+    return 2;
+}
+
 #define FONS_EMOJI_MAXSEQ 10
 
 typedef struct {
@@ -1117,7 +1163,7 @@ static int fons__emojiMatch(const char *str, const char *end, const char **next)
         return -1;
 
     while (p < end && n < FONS_EMOJI_MAXSEQ) {
-        if (*p == '^' && fons__colorCode(p, end) >= 0)
+        if (fons__colorToken(p, end, 0, NULL))
             break;
         if (fons__decutf8(&state, &cp, *(const unsigned char *)p++))
             continue;
@@ -1193,6 +1239,9 @@ float fonsDrawText(FONScontext *stash, float x, float y, const char *str, const 
     unsigned int baseAlpha;
     int literal = (flags & FONS_TEXT_LITERAL) ? 1 : 0;
     int recolor = (flags & FONS_TEXT_NORECOLOR) ? 0 : 1;
+    int consoleColors = flags & TEXT_CONSOLE_COLORS;
+    float brightness = 1.0f;
+    qboolean hidden = qfalse;
 
     if (stash == NULL)
         return x;
@@ -1221,6 +1270,22 @@ float fonsDrawText(FONScontext *stash, float x, float y, const char *str, const 
     y += fons__getVertAlign(stash, font, state->align, isize);
 
     for (; str != end; ++str) {
+        int rgb = -1;
+        int token = literal ? 0 : fons__colorToken(str, end, consoleColors, &rgb);
+        unsigned int alpha;
+
+        if (token) {
+            if (rgb < 0) {
+                Q_OSPTextEffect(str[1], fons__textTime, &brightness, &hidden);
+            } else if (recolor) {
+                color = (unsigned int)rgb;
+            }
+            str += token - 1;
+            utf8state = 0;
+            continue;
+        }
+        alpha = (unsigned int)((baseAlpha >> 24) * brightness) << 24;
+
         if (utf8state == 0 && stash->params.renderEmoji && (stash->params.flags & FONS_ZERO_TOPLEFT) &&
             fons__emojiLead(str)) {
             const char *next;
@@ -1235,24 +1300,16 @@ float fonsDrawText(FONScontext *stash, float x, float y, const char *str, const 
                     fons__flush(stash);
                     return x;
                 }
-                if (recolor) {
+                if (recolor && !hidden) {
                     fons__flush(stash);
                     stash->params.renderEmoji(stash->params.userPtr, box[0], box[1], box[2], box[3],
-                                              baseAlpha | 0x00ffffffu, emoji);
+                                              alpha | 0x00ffffffu, emoji);
                 }
                 x += advance;
                 prevGlyphIndex = -1;
                 str = next - 1;
                 continue;
             }
-        }
-
-        if (!literal && fons__colorCode(str, end) >= 0) {
-            if (recolor)
-                color = fons__codeColor(fons__colorCode(str, end)) | baseAlpha;
-            ++str;
-            utf8state = 0;
-            continue;
         }
 
         if (fons__decutf8(&utf8state, &codepoint, *(const unsigned char *)str))
@@ -1272,16 +1329,18 @@ float fonsDrawText(FONScontext *stash, float x, float y, const char *str, const 
                 return x;
             }
 
-            if (stash->nverts + 6 > FONS_VERTEX_COUNT)
-                fons__flush(stash);
+            if (!hidden) {
+                unsigned int rgba = (color & 0x00ffffffu) | alpha;
+                if (stash->nverts + 6 > FONS_VERTEX_COUNT)
+                    fons__flush(stash);
 
-            fons__vertex(stash, q.x0, q.y0, q.s0, q.t0, color);
-            fons__vertex(stash, q.x1, q.y1, q.s1, q.t1, color);
-            fons__vertex(stash, q.x1, q.y0, q.s1, q.t0, color);
-
-            fons__vertex(stash, q.x0, q.y0, q.s0, q.t0, color);
-            fons__vertex(stash, q.x0, q.y1, q.s0, q.t1, color);
-            fons__vertex(stash, q.x1, q.y1, q.s1, q.t1, color);
+                fons__vertex(stash, q.x0, q.y0, q.s0, q.t0, rgba);
+                fons__vertex(stash, q.x1, q.y1, q.s1, q.t1, rgba);
+                fons__vertex(stash, q.x1, q.y0, q.s1, q.t0, rgba);
+                fons__vertex(stash, q.x0, q.y0, q.s0, q.t0, rgba);
+                fons__vertex(stash, q.x0, q.y1, q.s0, q.t1, rgba);
+                fons__vertex(stash, q.x1, q.y1, q.s1, q.t1, rgba);
+            }
         }
         prevGlyphIndex = glyph != NULL ? glyph->index : -1;
     }
@@ -1348,10 +1407,13 @@ float fonsTextBounds(FONScontext *stash, float x, float y, const char *str, cons
             }
         }
 
-        if (fons__colorCode(str, end) >= 0) {
-            ++str;
-            utf8state = 0;
-            continue;
+        {
+            int token = fons__colorToken(str, end, 0, NULL);
+            if (token) {
+                str += token - 1;
+                utf8state = 0;
+                continue;
+            }
         }
         if (fons__decutf8(&utf8state, &codepoint, *(const unsigned char *)str))
             continue;

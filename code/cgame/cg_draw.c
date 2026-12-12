@@ -285,21 +285,30 @@ void CG_Text_Paint_Font(float x, float y, float scale, vec4_t color, const char*
 	CG_PaintText(x, y, CG_IndexForFontPtr(font), scale, color, text, limit, style);
 }
 
+/* Menu definitions specify visible characters. The font API takes bytes. */
+static int CG_MenuTextByteLimit(const char* text, int limit) {
+#ifdef CGAME_Q3A
+	if (cgs.q3aPhysics.osp && text && limit > 0)
+		return Q_OSPTextVisibleLimit(text, limit);
+#endif
+	return limit;
+}
+
 void CG_DrawText_DC(float x, float y, float scale, vec4_t color, const char* text,
 					float adjust, int limit, int style, int fontIndex) {
 	(void)adjust;
-	CG_PaintText(x, y, fontIndex, scale, color, text, limit, style);
+	CG_PaintText(x, y, fontIndex, scale, color, text, CG_MenuTextByteLimit(text, limit), style);
 }
 
 float CG_TextWidth_DC(const char* text, float scale, int limit, int fontIndex) {
 	int w = 0;
-	CG_MeasureText(text, scale, fontIndex, limit, &w, NULL);
+	CG_MeasureText(text, scale, fontIndex, CG_MenuTextByteLimit(text, limit), &w, NULL);
 	return (float)w;
 }
 
 float CG_TextHeight_DC(const char* text, float scale, int limit, int fontIndex) {
 	int h = 0;
-	CG_MeasureText(text, scale, fontIndex, limit, NULL, &h);
+	CG_MeasureText(text, scale, fontIndex, CG_MenuTextByteLimit(text, limit), NULL, &h);
 	return (float)h;
 }
 
@@ -307,7 +316,7 @@ void CG_DrawTextWithCursor_DC(float x, float y, float scale, vec4_t color, const
 							  int cursorPos, char cursor, int limit, int style, int fontIndex) {
 	(void)cursorPos;
 	(void)cursor;
-	CG_PaintText(x, y, fontIndex, scale, color, text, limit, style);
+	CG_PaintText(x, y, fontIndex, scale, color, text, CG_MenuTextByteLimit(text, limit), style);
 }
 
 void CG_DrawText(float x, float y, int fontIndex, float scale, vec4_t color,
@@ -901,7 +910,7 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 		clientNum = sortedTeamPlayers[i];
 		ci = cgs.clientinfo + clientNum;
 		if (ci->infoValid && ci->team == cg.snap->ps.persistant[PERS_TEAM] && clientNum != skipClient) {
-			len = CG_DrawTextWidth(ci->name, size, 20, 1);
+			len = CG_DrawTextWidth(ci->name, size, CG_MenuTextByteLimit(ci->name, 20), 1);
 			plyrs++;
 			if (len > nameWidth) {
 				nameWidth = len;
@@ -995,13 +1004,28 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 		}
 
 		hcolor[0] = hcolor[1] = hcolor[2] = hcolor[3] = 1.0f;
+		int nameLimit = 20;
+#ifdef CGAME_Q3A
+		if (cgs.q3aPhysics.osp)
+			nameLimit = 0;
+#endif
 		Q_strncpyz(name, ci->name, sizeof(name));
+#ifdef CGAME_Q3A
+		if (cgs.q3aPhysics.osp) {
+			int bytes = Q_OSPTextVisibleLimit(name, 20);
+			if (name[bytes]) {
+				bytes = Q_OSPTextVisibleLimit(name, 17);
+				bytes = Q_OSPTextByteLimit(name, MIN(bytes, (int)sizeof(name) - 4));
+				Q_strncpyz(name + bytes, "...", sizeof(name) - bytes);
+			}
+		} else
+#endif
 		if (CG_DrawStrlen(name) > 20) {
 			Q_strncpyz(cut, name, sizeof(cut));
 			Q_strncpyz(name, va("%s%s", cut, "..."), sizeof(name));
 		}
 		textY = y + CG_DrawTextHeight(name, size, 0, 1);
-		CG_DrawText(x + unit, textY, 1, size, hcolor, name, 0, 20, ITEM_TEXTSTYLE_SHADOWED);
+		CG_DrawText(x + unit, textY, 1, size, hcolor, name, 0, nameLimit, ITEM_TEXTSTYLE_SHADOWED);
 
 		xx = x + unit * 2 + nameWidth;
 		if (powerups & (1 << PW_FREEZE)) {
@@ -2765,7 +2789,11 @@ static void CG_DrawTeammateNames(void) {
 
 		Q_strncpyz(name, ci->name, sizeof(name));
 		for (in = out = name; *in; in++) {
-			if (Q_IsColorString(in)) {
+			if (Q_IsColorString(in)
+#ifdef CGAME_Q3A
+			    && !cgs.q3aPhysics.osp
+#endif
+			) {
 				in++;
 			} else if ((unsigned char)*in >= ' ') {
 				*out++ = *in;
@@ -2777,6 +2805,10 @@ static void CG_DrawTeammateNames(void) {
 			do {
 				len--;
 			} while (len > 1 && CG_OverheadTextWidth(name, 0, 0.12f, len) > cg_overheadNamesWidth.integer);
+#ifdef CGAME_Q3A
+			if (cgs.q3aPhysics.osp)
+				len = Q_OSPTextByteLimit(name, len - 1) + 1;
+#endif
 			Q_strncpyz(cut, name, len);
 			Q_strncpyz(name, va("%s%s", cut, "..."), sizeof(name));
 			len += 3;
@@ -2830,7 +2862,7 @@ static void CG_DrawTeammateNames(void) {
 			trap_R_DrawStretchPic(x - scale, y - scale - nameHeight * scale, boxWidth * scale + 2 * scale,
 								  nameHeight * scale + 2 * scale + extra, 0, 0, 0, 0, cgs.media.whiteShader);
 			trap_R_SetColor(colorBlack);
-			trap_R_Font_DrawString((int)(x + scale + xoff * scale), (int)(y + scale), name, CG_EngineFont(1), fontSize, len, NULL, 0);
+			trap_R_Font_DrawString((int)(x + scale + xoff * scale), (int)(y + scale), name, CG_EngineFont(1), fontSize, len, NULL, TEXT_NORECOLOR);
 			trap_R_SetColor(textColor);
 			trap_R_Font_DrawString((int)(x + xoff * scale), (int)y, name, CG_EngineFont(1), fontSize, len, NULL, 0);
 			trap_R_SetColor(NULL);
@@ -3871,6 +3903,10 @@ static void CG_DrawSpecTeamVitals(void) {
 			while (len > 2 && ((name[len - 1] & 0xc0) == 0x80 || name[len - 2] == Q_COLOR_ESCAPE)) {
 				len--;
 			}
+#ifdef CGAME_Q3A
+			if (cgs.q3aPhysics.osp)
+				len = Q_OSPTextByteLimit(name, len - 1) + 1;
+#endif
 			Q_strncpyz(cut, name, len);
 			len += 3;
 			Q_strncpyz(name, va("%s%s", cut, "..."), sizeof(name));

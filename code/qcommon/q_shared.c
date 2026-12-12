@@ -52,6 +52,117 @@ qboolean Q_IsColorString(const char* p) {
     return qtrue;
 }
 
+int Q_OSPColorToken(const char* text, int* rgb) {
+    static const int palette[] = {
+        0x000000, 0xff0000, 0x00ff00, 0xffff00, 0x3333ff,
+        0x00ffff, 0xff00ff, 0xffffff, 0xff8000, 0x808080
+    };
+    int i, value = 0;
+    char code;
+
+    if (rgb)
+        *rgb = -1;
+    if (!text || text[0] != '^')
+        return 0;
+
+    code = text[1];
+    if (code >= '0' && code <= '9') {
+        if (rgb)
+            *rgb = palette[code - '0'];
+        return 2;
+    }
+    if (code == 'x' || code == 'X') {
+        for (i = 2; i < 8; i++) {
+            int digit = text[i];
+            if (digit >= '0' && digit <= '9')
+                digit -= '0';
+            else if (digit >= 'a' && digit <= 'f')
+                digit -= 'a' - 10;
+            else if (digit >= 'A' && digit <= 'F')
+                digit -= 'A' - 10;
+            else
+                return 2;
+
+            value = (value << 4) | digit;
+        }
+        if (rgb)
+            *rgb = value;
+        return 8;
+    }
+
+    return Q_IsColorString(text) ? 2 : 0;
+}
+
+static int Q_OSPTextUnit(const char* text, int* visible) {
+    int bytes = Q_OSPColorToken(text, NULL);
+
+    *visible = !bytes;
+    if (*visible) {
+        bytes = 1;
+        while (((unsigned char)text[bytes] & 0xc0) == 0x80)
+            bytes++;
+    }
+    return bytes;
+}
+
+int Q_OSPTextByteLimit(const char* text, int limit) {
+    int pos = 0;
+
+    while (pos < limit && text[pos]) {
+        int visible;
+        int next = pos + Q_OSPTextUnit(text + pos, &visible);
+
+        if (next > limit)
+            break;
+        pos = next;
+    }
+    return pos;
+}
+
+int Q_OSPTextVisibleLimit(const char* text, int limit) {
+    int pos = 0;
+
+    while (text[pos]) {
+        int visible;
+        int bytes = Q_OSPTextUnit(text + pos, &visible);
+
+        if (visible && limit <= 0)
+            break;
+        pos += bytes;
+        limit -= visible;
+    }
+    return pos;
+}
+
+void Q_UnpackRGB(int rgb, float* color) {
+    color[0] = ((rgb >> 16) & 255) / 255.0f;
+    color[1] = ((rgb >> 8) & 255) / 255.0f;
+    color[2] = (rgb & 255) / 255.0f;
+}
+
+void Q_OSPTextEffect(char code, int time, float* brightness, qboolean* hidden) {
+    int phase;
+
+    switch (code) {
+        case 'N':
+        case 'n':
+            *brightness = 1.0f;
+            *hidden = qfalse;
+            break;
+        case 'B':
+        case 'b':
+            phase = time & 2047;
+            if (phase > 1024)
+                phase = 2047 - phase;
+            *brightness = code == 'B' ? phase / 1463.0f + 0.3f : phase / 1024.0f;
+            break;
+        case 'F':
+        case 'f':
+            *hidden = ((time & 1023) < 512) == (code == 'F');
+            break;
+    }
+}
+
 float Com_Clamp(float min, float max, float value) {
     if (value < min) {
         return min;

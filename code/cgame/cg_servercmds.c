@@ -580,6 +580,7 @@ static void CG_ParseQ3APhysics(void) {
 
     if (memcmp(&physics, &cgs.q3aPhysics, sizeof(physics))) {
         cgs.q3aPhysics = physics;
+        trap_Cvar_Set("cl_ospText", physics.osp ? "1" : "0");
         memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
         cg.realPredictedValid = qfalse;
     }
@@ -1172,9 +1173,11 @@ static void CG_ConfigStringModified(void) {
 }
 
 static void CG_AddToTeamChat(const char* str) {
-    int len;
-    char *p, *ls;
-    int lastcolor;
+    int len = 0;
+    char *p, *line, *space = NULL;
+    const char* afterSpace = NULL;
+    char color[9] = S_COLOR_WHITE;
+    char spaceColor[9];
     int chatHeight;
 
     if (cg_teamChatHeight.integer < TEAMCHAT_HEIGHT) {
@@ -1188,45 +1191,50 @@ static void CG_AddToTeamChat(const char* str) {
         return;
     }
 
-    len = 0;
-
-    p = cgs.teamChatMsgs[cgs.teamChatPos % chatHeight];
-    *p = 0;
-
-    lastcolor = '7';
-
-    ls = NULL;
+    line = p = cgs.teamChatMsgs[cgs.teamChatPos % chatHeight];
     while (*str) {
-        if (len > TEAMCHAT_WIDTH - 1) {
-            if (ls) {
-                str -= (p - ls);
-                str++;
-                p -= (p - ls);
-            }
-            *p = 0;
+        int rgb;
+        int token = CG_TextColorToken(str, &rgb);
+        int bytes = token ? token : 1;
 
+        if (len >= TEAMCHAT_WIDTH || p - line + bytes >= sizeof(cgs.teamChatMsgs[0])) {
+            if (space) {
+                str = afterSpace;
+                p = space;
+                Q_strncpyz(color, spaceColor, sizeof(color));
+            }
+            *p = '\0';
             cgs.teamChatMsgTimes[cgs.teamChatPos % chatHeight] = cg.time;
 
             cgs.teamChatPos++;
-            p = cgs.teamChatMsgs[cgs.teamChatPos % chatHeight];
-            *p = 0;
-            *p++ = Q_COLOR_ESCAPE;
-            *p++ = lastcolor;
+            line = p = cgs.teamChatMsgs[cgs.teamChatPos % chatHeight];
+            Q_strncpyz(p, color, sizeof(cgs.teamChatMsgs[0]));
+            p += strlen(color);
             len = 0;
-            ls = NULL;
-        }
-
-        if (Q_IsColorString(str)) {
-            *p++ = *str++;
-            lastcolor = *str;
-            *p++ = *str++;
+            space = NULL;
             continue;
         }
-        if (*str == ' ') {
-            ls = p;
+
+        if (token) {
+            memcpy(p, str, token);
+#ifdef CGAME_Q3A
+            if (!cgs.q3aPhysics.osp || rgb >= 0)
+#endif
+            {
+                memcpy(color, str, token);
+                color[token] = '\0';
+            }
+        } else {
+            if (*str == ' ') {
+                space = p;
+                afterSpace = str + 1;
+                Q_strncpyz(spaceColor, color, sizeof(spaceColor));
+            }
+            *p = *str;
+            len++;
         }
-        *p++ = *str++;
-        len++;
+        p += bytes;
+        str += bytes;
     }
     *p = 0;
 
@@ -1788,7 +1796,7 @@ static void CG_ParseDamageReport(void) {
             Q_strncpyz(cols[i][3], rows[i].health ? "" : "killed", sizeof(cols[i][3]));
         }
         for (k = 0; k < 3; k++) {
-            width[k] = MAX(width[k], Q_PrintStrlen(cols[i][k]));
+            width[k] = MAX(width[k], CG_DrawStrlen(cols[i][k]));
         }
     }
     if (atoi(CG_Argv(2)) && damageLineCount < MAX_CLIENTS + 1) {
@@ -1800,7 +1808,7 @@ static void CG_ParseDamageReport(void) {
         Q_strncpyz(line, "  ", sizeof(damageLines[0]));
         for (k = 0; k < 3; k++) {
             Q_strcat(line, sizeof(damageLines[0]), cols[i][k]);
-            for (j = Q_PrintStrlen(cols[i][k]); j < width[k] + 3; j++) {
+            for (j = CG_DrawStrlen(cols[i][k]); j < width[k] + 3; j++) {
                 Q_strcat(line, sizeof(damageLines[0]), " ");
             }
         }

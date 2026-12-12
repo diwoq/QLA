@@ -111,7 +111,7 @@ void fonsSetSpacing(FONScontext *s, float spacing);
 void fonsSetBlur(FONScontext *s, float blur);
 void fonsSetAlign(FONScontext *s, int align);
 void fonsSetFont(FONScontext *s, int font);
-void fonsSetExtendedColors(int extended);
+void fonsSetColorCodes(int extended, int osp, int time);
 void fonsSetEmoji(const char *const *names, int count);
 
 float fonsDrawText(FONScontext *s, float x, float y, const char *string, const char *end, int flags, float *maxX);

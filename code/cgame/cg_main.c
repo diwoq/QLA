@@ -3709,5 +3709,8 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
 }
 
 void CG_Shutdown(void) {
+#ifdef CGAME_Q3A
+    trap_Cvar_Set("cl_ospText", "0");
+#endif
     trap_Cvar_Set("cg_weaponAvailability", "0");
 }

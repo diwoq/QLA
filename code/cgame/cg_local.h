@@ -1463,7 +1463,7 @@ typedef struct {
 
     clientInfo_t clientinfo[MAX_CLIENTS];
 
-    char teamChatMsgs[TEAMCHAT_HEIGHT][TEAMCHAT_WIDTH * 3 + 1];
+    char teamChatMsgs[TEAMCHAT_HEIGHT][MAX_STRING_CHARS + 8];
     int teamChatMsgTimes[TEAMCHAT_HEIGHT];
     int teamChatPos;
     int teamLastChatPos;
@@ -1970,6 +1970,7 @@ void CG_DrawSmallString(int x, int y, const char* s, float alpha);
 void CG_DrawSmallStringColor(int x, int y, const char* s, vec4_t color);
 
 int CG_DrawStrlen(const char* str);
+int CG_TextColorToken(const char* text, int* rgb);
 
 float* CG_FadeColor(int startMsec, int totalMsec);
 float* CG_TeamColor(int team);

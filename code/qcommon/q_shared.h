@@ -326,6 +326,12 @@ extern vec4_t colorDkGrey;
 
 #define Q_COLOR_ESCAPE '^'
 qboolean Q_IsColorString(const char* p);
+/* RGB is 0xRRGGBB, or -1 for an OSP text effect or incomplete hex code. */
+int Q_OSPColorToken(const char* text, int* rgb);
+int Q_OSPTextByteLimit(const char* text, int limit);
+int Q_OSPTextVisibleLimit(const char* text, int limit);
+void Q_UnpackRGB(int rgb, float* color);
+void Q_OSPTextEffect(char code, int time, float* brightness, qboolean* hidden);
 
 #define COLOR_BLACK '0'
 #define COLOR_RED '1'
@@ -1059,6 +1065,7 @@ typedef enum {
 #define DEFAULT_MONO_FONT "fonts/droidsansmono.ttf"
 #define TEXT_LITERAL 0x40000000
 #define TEXT_NORECOLOR 0x20000000
+#define TEXT_CONSOLE_COLORS 0x10000000
 #define GLYPH_START 0
 #define GLYPH_END 255
 #define GLYPH_CHARSTART 32

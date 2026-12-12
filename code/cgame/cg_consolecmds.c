@@ -552,12 +552,26 @@ void CG_ClearChat(void) {
 
 static void CG_ChatImageNotice(const char* text, char* out, int outSize) {
     char url[256];
-    char color = 0;
+    char color[9] = "";
     int o = 0, n;
 
     while (*text && o < outSize - 1) {
-        if (Q_IsColorString(text)) {
-            color = text[1];
+        int rgb;
+        int token = CG_TextColorToken(text, &rgb);
+        if (token) {
+            if (token >= outSize - o)
+                break;
+            memcpy(out + o, text, token);
+#ifdef CGAME_Q3A
+            if (!cgs.q3aPhysics.osp || rgb >= 0)
+#endif
+            {
+                memcpy(color, text, token);
+                color[token] = '\0';
+            }
+            text += token;
+            o += token;
+            continue;
         } else if ((*text == 'h' || *text == 'H') &&
                    (!Q_stricmpn(text, "http://", 7) || !Q_stricmpn(text, "https://", 8))) {
             for (n = 0; n < (int)sizeof(url) - 1 && text[n] > ' ' && text[n] != '"' && text[n] != '^'; n++) {
@@ -568,9 +582,9 @@ static void CG_ChatImageNotice(const char* text, char* out, int outSize) {
                 text += n;
                 Q_strncpyz(out + o, S_COLOR_WHITE "sent an image.", outSize - o);
                 o += (int)strlen(out + o);
-                if (color && *text && *text != '\n' && o < outSize - 2) {
-                    out[o++] = Q_COLOR_ESCAPE;
-                    out[o++] = color;
+                if (*color && *text && *text != '\n' && (int)strlen(color) < outSize - o) {
+                    Q_strncpyz(out + o, color, outSize - o);
+                    o += strlen(color);
                 }
                 continue;
             }
@@ -644,6 +658,10 @@ void CG_AddChatFrom(const char *rawText, int teamOnly, int extraTime, int sender
     if (len > 0 && text[len - 1] == '\n' && len <= size) {
         size = len;
     }
+#ifdef CGAME_Q3A
+    if (cgs.q3aPhysics.osp)
+        size = Q_OSPTextByteLimit(text, size - 1) + 1;
+#endif
     Q_strncpyz(cg.currentChatLine.text, text, size);
 }
 

@@ -189,11 +189,29 @@ void CG_DrawChar(int x, int y, int width, int height, int ch) {
                           cgs.media.charsetShader);
 }
 
+int CG_TextColorToken(const char* text, int* rgb) {
+#ifdef CGAME_Q3A
+    if (cgs.q3aPhysics.osp)
+        return Q_OSPColorToken(text, rgb);
+#endif
+    if (!Q_IsColorString(text))
+        return 0;
+
+    if (rgb)
+        *rgb = -1;
+    return 2;
+}
+
 void CG_DrawStringExt(int x, int y, const char* string, const float* setColor, qboolean forceColor, qboolean shadow, int charWidth, int charHeight, int maxChars) {
     vec4_t color;
     const char* s;
     int xx;
-    int cnt;
+    int cnt, token, rgb;
+#ifdef CGAME_Q3A
+    int time = cgs.q3aPhysics.osp ? trap_Milliseconds() : 0;
+#endif
+    float brightness = 1.0f;
+    qboolean hidden = qfalse;
 
     if (maxChars <= 0)
         maxChars = 32767;
@@ -206,11 +224,20 @@ void CG_DrawStringExt(int x, int y, const char* string, const float* setColor, q
         xx = x;
         cnt = 0;
         while (*s && cnt < maxChars) {
-            if (Q_IsColorString(s)) {
-                s += 2;
+            token = CG_TextColorToken(s, &rgb);
+            if (token) {
+#ifdef CGAME_Q3A
+                if (cgs.q3aPhysics.osp && rgb < 0) {
+                    Q_OSPTextEffect(s[1], time, &brightness, &hidden);
+                    color[3] = setColor[3] * brightness;
+                    trap_R_SetColor(color);
+                }
+#endif
+                s += token;
                 continue;
             }
-            CG_DrawChar(xx + 2, y + 2, charWidth, charHeight, *s);
+            if (!hidden)
+                CG_DrawChar(xx + 2, y + 2, charWidth, charHeight, *s);
             cnt++;
             xx += charWidth;
             s++;
@@ -220,18 +247,30 @@ void CG_DrawStringExt(int x, int y, const char* string, const float* setColor, q
     s = string;
     xx = x;
     cnt = 0;
-    trap_R_SetColor(setColor);
+    Vector4Copy(setColor, color);
+    hidden = qfalse;
+    brightness = 1.0f;
+    trap_R_SetColor(color);
     while (*s && cnt < maxChars) {
-        if (Q_IsColorString(s)) {
-            if (!forceColor) {
-                memcpy(color, Q_ColorFromCodeIndex(Q_ColorCodeIndex(*(s + 1), qtrue)), sizeof(color));
-                color[3] = setColor[3];
-                trap_R_SetColor(color);
-            }
-            s += 2;
+        token = CG_TextColorToken(s, &rgb);
+        if (token) {
+#ifdef CGAME_Q3A
+            if (cgs.q3aPhysics.osp) {
+                if (rgb < 0)
+                    Q_OSPTextEffect(s[1], time, &brightness, &hidden);
+                else if (!forceColor)
+                    Q_UnpackRGB(rgb, color);
+            } else
+#endif
+            if (!forceColor)
+                VectorCopy(Q_ColorFromCodeIndex(Q_ColorCodeIndex(s[1], qtrue)), color);
+            color[3] = setColor[3] * brightness;
+            trap_R_SetColor(color);
+            s += token;
             continue;
         }
-        CG_DrawChar(xx, y, charWidth, charHeight, *s);
+        if (!hidden)
+            CG_DrawChar(xx, y, charWidth, charHeight, *s);
         xx += charWidth;
         cnt++;
         s++;
@@ -268,8 +307,9 @@ int CG_DrawStrlen(const char* str) {
     int count = 0;
 
     while (*s) {
-        if (Q_IsColorString(s)) {
-            s += 2;
+        int token = CG_TextColorToken(s, NULL);
+        if (token) {
+            s += token;
         } else {
             count++;
             s++;
