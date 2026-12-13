@@ -76,9 +76,14 @@ typedef enum { BR_DROP_NONE, BR_DROP_TYPE, BR_DROP_PING, BR_DROP_TAGS } brDrop_t
 
 typedef enum { BR_MODAL_NONE, BR_MODAL_INFO, BR_MODAL_PASSWORD } brModal_t;
 
-static const char* const brTypes[] = {"Internet", "LAN", "Friends", "Favorites", "History", "Quake Club"};
-static const int brTypeOrder[] = {5, 0, 1, 2, 3, 4};
 #define BR_TYPE_CLUB 5
+#define BR_TYPE_Q3A 6
+static const char* const brTypes[] = {"Internet", "LAN", "Friends", "Favorites", "History", "Quake Club", "Quake III Arena"};
+static const int brTypeOrder[] = {BR_TYPE_CLUB, 0, BR_TYPE_Q3A, 1, 2, 3, 4};
+static const char* const brQ3AGametypes[] = {
+    "Free For All", "Tournament", "Single Player", "Team Deathmatch", "Capture the Flag",
+    "One Flag CTF", "Overload", "Harvester",
+};
 static const int brPings[] = {0, 25, 50, 75, 100, 150, 200};
 
 static const struct {
@@ -105,6 +110,7 @@ typedef struct {
     qboolean password;
     qboolean vac;
     qboolean verified;
+    qboolean q3a;
     int mins[3];
     float minsScale;
 } brServer_t;
@@ -148,6 +154,7 @@ static struct {
     char players[4096];
     float playersScroll;
     qboolean detailsForModal;
+    int q3aDetailsDeadline;
 
     int dropdown;
     float dropScroll;
@@ -335,7 +342,7 @@ static void BR_LoadFilters(void) {
     if (!info[0]) {
         return;
     }
-    brf.type = (int)Com_Clamp(0, BR_TYPE_CLUB, atoi(Info_ValueForKey(info, "type")));
+    brf.type = (int)Com_Clamp(0, BR_TYPE_Q3A, atoi(Info_ValueForKey(info, "type")));
     brf.empty = (qboolean)(atoi(Info_ValueForKey(info, "empty")) != 0);
     brf.full = (qboolean)(atoi(Info_ValueForKey(info, "full")) != 0);
     brf.vac = (qboolean)(atoi(Info_ValueForKey(info, "vac")) != 0);
@@ -388,7 +395,7 @@ static qboolean BR_Filtered(const brServer_t* s) {
     if (brf.ping > 0 && s->ping > brf.ping) {
         return qtrue;
     }
-    if (brf.vac && !s->vac) {
+    if (brf.vac && !s->q3a && !s->vac) {
         return qtrue;
     }
     if (brf.password && s->password) {
@@ -506,7 +513,8 @@ static void BR_Collect(void) {
         brServer_t* s = &brServers[brNumServers];
 
         trap_LAN_GetServerInfo(AS_GLOBAL, i, info, sizeof(info));
-        if (!info[0]) {
+        s->q3a = brf.type == BR_TYPE_Q3A;
+        if (!info[0] || (s->q3a && atoi(Info_ValueForKey(info, "ping")) <= 0)) {
             continue;
         }
         s->index = i;
@@ -515,6 +523,13 @@ static void BR_Collect(void) {
         Q_strncpyz(s->map, Info_ValueForKey(info, "mapname"), sizeof(s->map));
         Q_strncpyz(s->gametype, Info_ValueForKey(info, "gamedesc"), sizeof(s->gametype));
         s->players = atoi(Info_ValueForKey(info, "g_humanplayers"));
+        if (s->q3a) {
+            int mode = atoi(Info_ValueForKey(info, "gametype"));
+
+            Q_strncpyz(s->gametype, mode >= 0 && mode < ARRAY_LEN(brQ3AGametypes)
+                                       ? brQ3AGametypes[mode] : "Custom", sizeof(s->gametype));
+            s->players = atoi(Info_ValueForKey(info, "clients"));
+        }
         if (s->players < 0) {
             s->players = 0;
         }
@@ -556,18 +571,36 @@ static void BR_Collect(void) {
     }
 }
 
+static void BR_SetSource(void) {
+    UI_Browser_SetSource(brf.type == BR_TYPE_Q3A ? GLOBAL_SOURCE_Q3A : brf.type == BR_TYPE_CLUB ? 0 : brf.type);
+}
+
+static void BR_CancelQ3ADetails(void) {
+    if (br.detailsForModal && br.modalServer.q3a && br.modalDetails == UI_DETAILS_LOADING) {
+        trap_LAN_ServerStatus(br.modalServer.address, NULL, 0);
+    } else if (!br.detailsForModal && br.hasSelected && br.selected.q3a && br.details == UI_DETAILS_LOADING) {
+        trap_LAN_ServerStatus(br.selected.address, NULL, 0);
+    }
+}
+
 static void BR_RequestNewList(void) {
+    BR_CancelQ3ADetails();
     brNumServers = 0;
     brNumOrder = 0;
     br.hasSelected = qfalse;
     br.details = UI_DETAILS_NONE;
+    br.lastBuild = uiInfo.uiDC.realTime;
     br.scroll = 0;
-    UI_Browser_SetSource(brf.type == BR_TYPE_CLUB ? 0 : brf.type);
+    BR_SetSource();
     UI_Home_ServerList(qtrue);
 }
 
 static qboolean BR_Refreshing(void) {
-    return trap_LAN_SteamRefreshing();
+    return brf.type == BR_TYPE_Q3A ? uiInfo.serverStatus.refreshActive : trap_LAN_SteamRefreshing();
+}
+
+static void BR_Connect(const brServer_t* s) {
+    trap_Cmd_ExecuteText(EXEC_APPEND, va("connect %s%s\n", s->q3a ? "-68 " : "", s->address));
 }
 
 static void BR_Join(const brServer_t* s) {
@@ -577,10 +610,19 @@ static void BR_Join(const brServer_t* s) {
         br.password[0] = '\0';
         return;
     }
-    trap_Cmd_ExecuteText(EXEC_APPEND, va("connect %s\n", s->address));
+    BR_Connect(s);
+}
+
+static void BR_RequestQ3ADetails(const brServer_t* s) {
+    char status[BIG_INFO_STRING];
+
+    trap_LAN_ServerStatus(s->address, NULL, 0);
+    trap_LAN_ServerStatus(s->address, status, sizeof(status));
+    br.q3aDetailsDeadline = uiInfo.uiDC.realTime + 3000;
 }
 
 static void BR_ShowDetails(const brServer_t* s) {
+    BR_CancelQ3ADetails();
     br.hasSelected = qtrue;
     br.selected = *s;
     br.details = UI_DETAILS_LOADING;
@@ -588,7 +630,9 @@ static void BR_ShowDetails(const brServer_t* s) {
     br.players[0] = '\0';
     br.playersScroll = 0;
     br.detailsForModal = qfalse;
-    if (!trap_LAN_SteamDetails(s->address)) {
+    if (s->q3a) {
+        BR_RequestQ3ADetails(s);
+    } else if (!trap_LAN_SteamDetails(s->address)) {
         br.details = UI_DETAILS_FAILED;
     }
 }
@@ -597,6 +641,7 @@ static char brPendingInfo[MAX_ADDRESSLENGTH];
 static char brPendingName[64];
 
 static void BR_ShowGameInfo(const brServer_t* s) {
+    BR_CancelQ3ADetails();
     br.modal = BR_MODAL_INFO;
     br.modalServer = *s;
     br.modalInfo = qfalse;
@@ -606,7 +651,9 @@ static void BR_ShowGameInfo(const brServer_t* s) {
     br.modalPlayersScroll = 0;
     br.modalRefresh = uiInfo.uiDC.realTime + 5000;
     br.detailsForModal = qtrue;
-    if (!trap_LAN_SteamDetails(s->address)) {
+    if (s->q3a) {
+        BR_RequestQ3ADetails(s);
+    } else if (!trap_LAN_SteamDetails(s->address)) {
         br.modalDetails = UI_DETAILS_FAILED;
     }
 }
@@ -630,11 +677,93 @@ static qboolean BR_ModalReady(void) {
     return br.modalInfo || br.modalDetails == UI_DETAILS_DONE;
 }
 
+static int BR_PollQ3ADetails(brServer_t* s, char* rules, int rulesSize, char* players, int playersSize) {
+    char status[BIG_INFO_STRING];
+    char* row;
+    int used = 0;
+
+    if (uiInfo.uiDC.realTime >= br.q3aDetailsDeadline) {
+        trap_LAN_ServerStatus(s->address, NULL, 0);
+        return UI_DETAILS_FAILED;
+    }
+    if (!trap_LAN_ServerStatus(s->address, status, sizeof(status))) {
+        return UI_DETAILS_LOADING;
+    }
+    // The engine adds a separator after the info string and before each player.
+    row = status;
+    while (*row == '\\' && row[1] && row[1] != '\\') {
+        char* value = strchr(row + 1, '\\');
+
+        row = value ? strchr(value + 1, '\\') : NULL;
+        if (!row) {
+            break;
+        }
+    }
+    if (row && row[0] == '\\' && row[1] == '\\') {
+        *row++ = '\0';
+        row++;
+    } else {
+        row = NULL;
+    }
+    Q_strncpyz(rules, status, rulesSize);
+    s->password |= atoi(Info_ValueForKey(rules, "g_needpass")) != 0;
+    while (row && *row) {
+        char* next = strchr(row, '\\');
+        char* name;
+        char* end;
+        long score, ping;
+
+        if (!next) {
+            break;
+        }
+        *next++ = '\0';
+        score = strtol(row, &end, 10);
+        ping = strtol(end, &name, 10);
+        if (end != row && name != end && *name == ' ' && name[1] == '"') {
+            int i;
+
+            name += 2;
+            end = strrchr(name, '"');
+            if (end) {
+                *end = '\0';
+            }
+            for (i = 0; name[i] && i < 63; i++) {
+                if ((unsigned char)name[i] < ' ') {
+                    name[i] = ' ';
+                }
+            }
+            name[i] = '\0';
+            if (used + i + 32 >= playersSize) {
+                break;
+            }
+            Com_sprintf(players + used, playersSize - used, "%s\t%ld\t%ld\n", i ? name : "Unnamed", score, ping);
+            used += (int)strlen(players + used);
+        }
+        row = next;
+    }
+    return UI_DETAILS_DONE;
+}
+
 static void BR_PollDetails(void) {
     static char rules[8192];
     static char players[4096];
     static char info[MAX_INFO_STRING];
-    int state = trap_LAN_SteamDetailsGet(rules, sizeof(rules), players, sizeof(players));
+    int state;
+
+    if (br.detailsForModal && br.modalServer.q3a) {
+        if (br.modal == BR_MODAL_INFO && br.modalDetails == UI_DETAILS_LOADING) {
+            br.modalDetails = BR_PollQ3ADetails(&br.modalServer, br.modalRules, sizeof(br.modalRules),
+                                               br.modalPlayers, sizeof(br.modalPlayers));
+        }
+        return;
+    }
+    if (!br.detailsForModal && br.hasSelected && br.selected.q3a) {
+        if (br.details == UI_DETAILS_LOADING) {
+            br.details = BR_PollQ3ADetails(&br.selected, br.rules, sizeof(br.rules), br.players, sizeof(br.players));
+        }
+        return;
+    }
+    state = trap_LAN_SteamDetailsGet(rules, sizeof(rules), players, sizeof(players));
 
     if (br.detailsForModal) {
         if (br.modal != BR_MODAL_INFO) {
@@ -1023,11 +1152,10 @@ static void BR_DrawFilters(float left, float y, float width, const smRect_t* cli
 
     SM_Fill(left, y, width, BR_FILTERS_H, brSection, clip);
 
-    BR_TextIn(left + 10, y + 30, 20, 15, smText, "Type", qfalse, clip);
-    BR_SelectBox(left + 10 + BR_Width(15, "Type ", qfalse), y + 10, 150, brTypes[brf.type], BR_Refreshing(),
-                 BR_DROP_TYPE, clip);
-    BR_Check(left + 10, y + 54, "VAC Enabled", brf.vac, BR_CHECK_VAC, clip);
-    BR_Check(left + 10, y + 78, "Hide Passworded Servers", brf.password, BR_CHECK_PASSWORD, clip);
+    if (brf.type != BR_TYPE_Q3A) {
+        BR_Check(left + 10, y + 12, "VAC Enabled", brf.vac, BR_CHECK_VAC, clip);
+    }
+    BR_Check(left + 10, y + 36, "Hide Passworded Servers", brf.password, BR_CHECK_PASSWORD, clip);
 
     BR_Check(colB, y + 12, "Hide Empty Servers", brf.empty, BR_CHECK_EMPTY, clip);
     BR_Check(colB, y + 36, "Hide Full Servers", brf.full, BR_CHECK_FULL, clip);
@@ -1281,7 +1409,7 @@ static void BR_DrawRow(const brServer_t* s, int row, float x, float y, const brC
 static void BR_DrawList(float left, float top, float width, float height) {
     float inner = width - BR_SCROLLBAR;
     float y = top - br.scroll;
-    float sectionY, tableY, headY, headH, rowsY;
+    float sectionY, sourceY, sourceX, filtersY, tableY, headY, headH, rowsY;
     brCols_t cols;
     smRect_t clip = SM_R(left, top, inner, height);
     int i;
@@ -1331,7 +1459,14 @@ static void BR_DrawList(float left, float top, float width, float height) {
         }
     }
 
-    tableY = sectionY + BR_SECTION_H;
+    sourceY = sectionY + BR_SECTION_H;
+    sourceX = left + 10 + BR_Width(15, "Source", qfalse) + 10;
+    filtersY = sourceY + BR_SELECT_H + 20;
+    SM_Fill(left, sourceY, inner, filtersY - sourceY, brSection, &clip);
+    BR_TextIn(left + 10, sourceY + 10, BR_SELECT_H, 15, smText, "Source", qfalse, &clip);
+    BR_SelectBox(sourceX, sourceY + 10, 185, brTypes[brf.type], qfalse, BR_DROP_TYPE, &clip);
+
+    tableY = filtersY;
     if (br.showFilters) {
         BR_DrawFilters(left, tableY, inner, &clip);
         tableY += BR_FILTERS_H;
@@ -1375,16 +1510,15 @@ static void BR_DrawList(float left, float top, float width, float height) {
     br.content = (rowsY + brNumOrder * BR_ROW_STEP) - (top - br.scroll);
     BR_Scrollbar(left + inner, top, height, br.content, br.scroll);
 
-    if (br.dropdown != BR_DROP_NONE && br.showFilters) {
-        float fy = sectionY + BR_SECTION_H;
+    if (br.dropdown == BR_DROP_TYPE) {
+        BR_DrawDropdown(sourceX, sourceY + 10 + BR_SELECT_H, 185);
+    } else if (br.dropdown != BR_DROP_NONE && br.showFilters) {
         float colB = left + 10 + (inner - 20) * 0.52f;
 
-        if (br.dropdown == BR_DROP_TYPE) {
-            BR_DrawDropdown(left + 10 + BR_Width(15, "Type ", qfalse), fy + 10 + BR_SELECT_H, 150);
-        } else if (br.dropdown == BR_DROP_PING) {
-            BR_DrawDropdown(colB + BR_Width(15, "Maximum Ping ", qfalse), fy + 58 + BR_SELECT_H, 100);
+        if (br.dropdown == BR_DROP_PING) {
+            BR_DrawDropdown(colB + BR_Width(15, "Maximum Ping ", qfalse), filtersY + 58 + BR_SELECT_H, 100);
         } else {
-            BR_DrawDropdown(left + inner - 10 - 200, fy + 108 + BR_SELECT_H, 200);
+            BR_DrawDropdown(left + inner - 10 - 200, filtersY + 108 + BR_SELECT_H, 200);
         }
     }
 }
@@ -1422,13 +1556,28 @@ static void BR_Duration(int seconds, char* out, int size) {
     }
 }
 
-static int BR_NiceDetails(const char* rules, char out[4][64]) {
+static int BR_NiceDetails(const brServer_t* server, const char* rules, char out[4][64]) {
     int gametype = atoi(Info_ValueForKey(rules, "g_gametype"));
     qboolean known = (qboolean)(gametype >= 0 && gametype < (int)ARRAY_LEN(brGametypes));
     qboolean team = known && brGametypes[gametype].team;
     const char* condition = known ? brGametypes[gametype].condition : NULL;
     const char* v;
     int n = 0;
+
+    if (server->q3a) {
+        v = Info_ValueForKey(rules, "gamename");
+        Com_sprintf(out[n++], 64, "Game: %s", *v ? v : "baseq3");
+        Com_sprintf(out[n++], 64, "Address: %s", server->address);
+        v = Info_ValueForKey(rules, gametype >= 4 ? "capturelimit" : "fraglimit");
+        if (*v) {
+            Com_sprintf(out[n++], 64, "%s: %s", gametype >= 4 ? "Capture Limit" : "Frag Limit", v);
+        }
+        v = Info_ValueForKey(rules, "timelimit");
+        if (*v) {
+            Com_sprintf(out[n++], 64, "Time Limit: %s", v);
+        }
+        return n;
+    }
 
     Com_sprintf(out[n++], 64, "Game State: %s",
                 !Q_stricmp(Info_ValueForKey(rules, "g_gamestate"), "IN_PROGRESS") ? "In Progress" : "Warmup");
@@ -1598,6 +1747,58 @@ static float BR_SpacedBold(float size, const char* text, float spacing) {
     return w;
 }
 
+static void BR_DrawQ3APlayers(float x, float y, float w, float height, const char* players, float* scroll, int hit) {
+    const float line = SM_LineHeight(15.0f, 1.6f);
+    const float scoreX = x + w * 0.62f;
+    const float pingX = x + w * 0.81f;
+    const char* row;
+    float content = 0;
+    int i;
+    smRect_t clip;
+
+    if (height < line * 2) {
+        return;
+    }
+    if (!players[0]) {
+        BR_TextIn(x + 10, y, line, 15, smText, "No players", qfalse, NULL);
+        return;
+    }
+    SM_Fill(x, y, w, height, brBlack75, NULL);
+    BR_TextIn(x + 10, y, line, 15, smText, "Player", qtrue, NULL);
+    BR_TextIn(scoreX, y, line, 15, smText, "Score", qtrue, NULL);
+    BR_TextIn(pingX, y, line, 15, smText, "Ping", qtrue, NULL);
+    y += line;
+    height -= line;
+    for (row = players; (row = strchr(row, '\n')) != NULL; row++) {
+        content += line;
+    }
+    *scroll = Com_Clamp(0, content > height ? content - height : 0, *scroll);
+    clip = SM_R(x, y, w, height);
+    SM_Hit(x, y, w, height, hit, 0, NULL);
+    for (row = players, i = 0; *row; i++) {
+        char name[64], score[16], ping[16];
+        const char* end = strchr(row, '\n');
+        float top = y + i * line - *scroll;
+        float baseline = SM_Baseline(FONT_SANS, 15.0f, top, line);
+
+        if (!end) {
+            break;
+        }
+        if (SM_TextInside(baseline, 15, &clip) && sscanf(row, "%63[^\t]\t%15s\t%15s", name, score, ping) == 3) {
+            int length = (int)strlen(name);
+
+            while (length > 0 && SM_Advance(FONT_SANS, 15, name, length) > scoreX - x - 15) {
+                length--;
+            }
+            SM_Text(x + 10, baseline, FONT_SANS, 15, smText, name, length, qfalse);
+            BR_TextIn(scoreX, top, line, 15, smText, score, qfalse, &clip);
+            BR_TextIn(pingX, top, line, 15, smText, ping, qfalse, &clip);
+        }
+        row = end + 1;
+    }
+    BR_ListBar(x + w - BR_SCROLLBAR, y, height, content, *scroll);
+}
+
 static void BR_DrawDetails(float x, float top, float w, float height) {
     const brServer_t* s = &br.selected;
     float lineB = SM_LineHeight(15.0f, 1.6f);
@@ -1695,7 +1896,7 @@ static void BR_DrawDetails(float x, float top, float w, float height) {
     {
         float margin = SM_Len(7.5f), padV = SM_Len(15.0f), padH = SM_Len(22.5f);
         char lines[4][64];
-        int n = BR_NiceDetails(br.rules, lines);
+        int n = BR_NiceDetails(s, br.rules, lines);
         int starts[4][SM_MAX_LINES], lens[4][SM_MAX_LINES], count[4];
         float h = 2 * padV, ly;
         int i, j;
@@ -1716,7 +1917,10 @@ static void BR_DrawDetails(float x, float top, float w, float height) {
         y += h + margin;
     }
 
-    if (br.players[0]) {
+    if (s->q3a) {
+        BR_DrawQ3APlayers(x, y, w, Com_Clamp(0, SM_Len(300), top + height - y), br.players,
+                         &br.playersScroll, BR_HIT_PLAYERS);
+    } else if (br.players[0]) {
         float padV = SM_Len(15.0f), padH = SM_Len(22.5f), step = lineB + SM_Len(3.75f);
         int ascent = BR_Px(SM_Ascent(FONT_SANS, 15.0f));
         int bullet = (ascent * 2 / 3 + 1) / 2;
@@ -1774,12 +1978,13 @@ static const char* BR_MenuItem(int i) {
 }
 
 static void BR_DrawMenu(void) {
-    float w = 0, h = 2 * (15 * 1.6f + 7.5f);
+    int count = br.menuServer.q3a ? 1 : 2;
+    float w = 0, h = count * (15 * 1.6f + 7.5f);
     int i;
 
     SM_Fill(0, 0, smVW, smBottom, brOverlay20, NULL);
     SM_Hit(0, 0, smVW, smBottom, BR_HIT_OVERLAY, 0, NULL);
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < count; i++) {
         float iw = BR_Width(15, BR_MenuItem(i), qfalse) + 30;
 
         if (iw > w) {
@@ -1787,7 +1992,7 @@ static void BR_DrawMenu(void) {
         }
     }
     SM_Fill(br.menuX, br.menuY, w, h, brWhite, NULL);
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < count; i++) {
         float iy = br.menuY + i * (15 * 1.6f + 7.5f);
 
         if (SM_Over(BR_HIT_MENU_ITEM, i)) {
@@ -1818,7 +2023,11 @@ static void BR_DrawGameInfo(void) {
     SM_Fill(left, top, width, 600, brBlack80, NULL);
 
     if (!BR_ModalReady()) {
-        BR_Loader(left + width * 0.5f, top + 300);
+        if (br.modalDetails == UI_DETAILS_FAILED) {
+            BR_TextIn(x, top + 280, 24, 15, smText, "Failed to retrieve server details.", qfalse, NULL);
+        } else {
+            BR_Loader(left + width * 0.5f, top + 300);
+        }
         BR_Button(x, y, "Close", qfalse, BR_HIT_MODAL_CLOSE, 0, NULL);
         return;
     }
@@ -1855,7 +2064,7 @@ static void BR_DrawGameInfo(void) {
     {
         int gametype = atoi(Info_ValueForKey(br.modalRules, "g_gametype"));
 
-        if (gametype >= 0 && gametype < (int)ARRAY_LEN(brGametypes) && brGametypes[gametype].team) {
+        if (!s->q3a && gametype >= 0 && gametype < (int)ARRAY_LEN(brGametypes) && brGametypes[gametype].team) {
             const char* red = Info_ValueForKey(br.modalRules, "g_redScore");
             const char* blue = Info_ValueForKey(br.modalRules, "g_blueScore");
             float baseline = SM_Baseline(FONT_SANS, 15, y, 24);
@@ -1870,9 +2079,11 @@ static void BR_DrawGameInfo(void) {
         }
     }
 
+    BR_Button(x + w - BR_ButtonWidth("Join Match"), y + 365, "Join Match", qfalse, BR_HIT_MODAL_JOIN, 0, NULL);
+
     {
         char lines[4][64];
-        int n = BR_NiceDetails(br.modalRules, lines);
+        int n = BR_NiceDetails(s, br.modalRules, lines);
         float half = w * 0.48f;
         const char* p = br.modalPlayers;
         char name[64], line[128];
@@ -1889,6 +2100,10 @@ static void BR_DrawGameInfo(void) {
                 SM_TextRaw(x + 150 + BR_Width(15, " ", qfalse), SM_Baseline(FONT_SANS, 15, y + i * 34, 24), FONT_SANS, 15,
                         smText, colon + 2, -1, qfalse);
             }
+        }
+        if (s->q3a) {
+            BR_DrawQ3APlayers(clip.x, y, half, clip.h, br.modalPlayers, &br.modalPlayersScroll, BR_HIT_MODAL_PLAYERS);
+            return;
         }
         for (n = 0; p && *p; p++) {
             if (*p == '\n') {
@@ -1917,8 +2132,6 @@ static void BR_DrawGameInfo(void) {
         }
         BR_ListBar(clip.x + half - BR_SCROLLBAR, y, 350, content, br.modalPlayersScroll);
     }
-
-    BR_Button(x + w - BR_ButtonWidth("Join Match"), y + 365, "Join Match", qfalse, BR_HIT_MODAL_JOIN, 0, NULL);
 }
 
 static void BR_DrawPassword(void) {
@@ -2013,7 +2226,7 @@ void UI_Browser_Open(void) {
     }
     trap_Cvar_Set("ui_netSource", "2");
     trap_Cvar_Update(&ui_netSource);
-    UI_Browser_SetSource(brf.type == BR_TYPE_CLUB ? 0 : brf.type);
+    BR_SetSource();
     if (trap_LAN_GetServerCount(AS_GLOBAL) <= 0) {
         BR_RequestNewList();
     } else {
@@ -2086,6 +2299,8 @@ static void BR_ChooseOption(int option) {
             brf.type = option;
             BR_SaveFilters();
             BR_RequestNewList();
+            br.dropdown = BR_DROP_NONE;
+            return;
         }
     } else if (br.dropdown == BR_DROP_PING) {
         brf.ping = brPings[option];
@@ -2181,19 +2396,30 @@ static qboolean BR_PasswordKey(int key) {
 
 static void BR_PasswordConfirm(void) {
     trap_Cvar_Set("password", br.password);
-    trap_Cmd_ExecuteText(EXEC_APPEND, va("connect %s\n", br.modalServer.address));
+    BR_Connect(&br.modalServer);
+    br.modal = BR_MODAL_NONE;
+}
+
+static void BR_CloseGameInfo(void) {
+    if (br.modalServer.q3a) {
+        if (br.hasSelected && br.selected.q3a && br.details == UI_DETAILS_LOADING) {
+            BR_ShowDetails(&br.selected);
+        } else {
+            BR_CancelQ3ADetails();
+        }
+    }
     br.modal = BR_MODAL_NONE;
 }
 
 static void BR_ModalClick(const smHit_t* hit) {
     switch (hit ? hit->type : BR_HIT_NONE) {
         case BR_HIT_MODAL_CLOSE:
-            br.modal = BR_MODAL_NONE;
+            BR_CloseGameInfo();
             break;
         case BR_HIT_MODAL_JOIN: {
             brServer_t s = br.modalServer;
 
-            br.modal = BR_MODAL_NONE;
+            BR_CloseGameInfo();
             BR_Join(&s);
             break;
         }
@@ -2228,10 +2454,10 @@ qboolean UI_Browser_HandleKey(int key) {
         if (key == K_ENTER || key == K_KP_ENTER) {
             brServer_t s = br.modalServer;
 
-            br.modal = BR_MODAL_NONE;
+            BR_CloseGameInfo();
             BR_Join(&s);
         } else if (key == K_ESCAPE) {
-            br.modal = BR_MODAL_NONE;
+            BR_CloseGameInfo();
         } else if (key == K_MOUSE1) {
             BR_ModalClick(SM_HitAt(smMX, smMY));
         } else if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
@@ -2342,10 +2568,18 @@ qboolean UI_Browser_HandleKey(int key) {
             BR_RequestNewList();
             break;
         case BR_HIT_QUICK_REFRESH:
-            trap_LAN_SteamRefresh();
+            if (brf.type == BR_TYPE_Q3A) {
+                UI_Browser_Reping();
+            } else {
+                trap_LAN_SteamRefresh();
+            }
             break;
         case BR_HIT_STOP_REFRESH:
-            trap_LAN_SteamStopRefresh();
+            if (brf.type == BR_TYPE_Q3A) {
+                UI_Browser_StopQ3ARefresh();
+            } else {
+                trap_LAN_SteamStopRefresh();
+            }
             break;
         case BR_HIT_SORT:
             BR_Sort(hit->index);
@@ -2354,7 +2588,9 @@ qboolean UI_Browser_HandleKey(int key) {
             const brServer_t* s = BR_RowServer(hit->index);
 
             if (s) {
-                BR_ShowDetails(s);
+                if (!s->q3a || BR_Wide()) {
+                    BR_ShowDetails(s);
+                }
                 if (!BR_Wide()) {
                     BR_ShowGameInfo(s);
                 }

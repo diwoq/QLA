@@ -3977,6 +3977,9 @@ static void UI_ServerRefreshComplete(void) {
     }
 }
 
+static int uiBrowserSource;
+static int uiQ3AMasterDeadline;
+
 static void UI_DoServerRefresh(void) {
     qboolean wait = qfalse;
 
@@ -4001,7 +4004,7 @@ static void UI_DoServerRefresh(void) {
 
     if (trap_LAN_UpdateVisiblePings(ui_netSource.integer)) {
         uiInfo.serverStatus.refreshtime = uiInfo.uiDC.realTime + 1000;
-    } else if (!wait) {
+    } else if (!wait && (!uiQ3AMasterDeadline || trap_Milliseconds() >= uiQ3AMasterDeadline)) {
         UI_BuildServerDisplayList(2);
         UI_ServerRefreshComplete();
     }
@@ -4015,10 +4018,20 @@ void UI_Browser_Sort(int column) {
     UI_ServersSort(column, qtrue);
 }
 
-static int uiBrowserSource;
+void UI_Browser_StopQ3ARefresh(void) {
+    uiQ3AMasterDeadline = 0;
+    trap_Cmd_ExecuteText(EXEC_NOW, va("globalservers %d stop", GLOBAL_SOURCE_Q3A));
+    UI_BuildServerDisplayList(2);
+    UI_ServerRefreshComplete();
+}
 
 void UI_Browser_SetSource(int source) {
-    uiBrowserSource = (source >= 0 && source <= 4) ? source : 0;
+    uiBrowserSource = (source >= 0 && source <= GLOBAL_SOURCE_Q3A) ? source : 0;
+}
+
+void UI_Browser_Reping(void) {
+    UI_StartServerRefresh(qfalse);
+    UI_BuildServerDisplayList(qtrue);
 }
 
 void UI_Home_ServerList(qboolean refresh) {
@@ -4051,6 +4064,7 @@ static void UI_StartServerRefresh(qboolean full) {
     uiInfo.serverStatus.numPlayersOnServers = 0;
     trap_LAN_MarkServerVisible(ui_netSource.integer, -1, qtrue);
     trap_LAN_ResetPings(ui_netSource.integer);
+    uiQ3AMasterDeadline = 0;
 
     if (ui_netSource.integer == AS_LOCAL) {
         trap_Cmd_ExecuteText(EXEC_APPEND, "localservers\n");
@@ -4059,6 +4073,11 @@ static void UI_StartServerRefresh(qboolean full) {
     }
 
     uiInfo.serverStatus.refreshtime = uiInfo.uiDC.realTime + 5000;
+    if (ui_netSource.integer == AS_GLOBAL && uiBrowserSource == GLOBAL_SOURCE_Q3A) {
+        trap_Cmd_ExecuteText(EXEC_NOW, va("globalservers %d", GLOBAL_SOURCE_Q3A));
+        uiQ3AMasterDeadline = trap_Milliseconds() + Q3A_MASTER_TIMEOUT;
+        return;
+    }
     if (ui_netSource.integer == AS_GLOBAL || ui_netSource.integer == AS_MPLAYER) {
         i = (ui_netSource.integer == AS_GLOBAL) ? uiBrowserSource : 1;
         ptr = UI_Cvar_VariableString("debug_protocol");

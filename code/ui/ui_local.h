@@ -930,6 +930,8 @@ void UI_Browser_Paint(void);
 qboolean UI_Browser_HandleKey(int key);
 void UI_Browser_Sort(int column);
 void UI_Browser_SetSource(int source);
+void UI_Browser_StopQ3ARefresh(void);
+void UI_Browser_Reping(void);
 void UI_Home_ServerList(qboolean refresh);
 
 #define UI_TRAINING 604
