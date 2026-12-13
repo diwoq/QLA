@@ -49,7 +49,7 @@ static void LAN_ResetPings(int source) {
             break;
         case AS_MPLAYER:
         case AS_GLOBAL:
-            if (Steam_ServerListCount() > 0) {
+            if (!cls.q3aBrowser && Steam_ServerListCount() > 0) {
                 return;
             }
             servers = &cls.globalServers[0];

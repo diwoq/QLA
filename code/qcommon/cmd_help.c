@@ -138,9 +138,9 @@ static const cmdHelp_t cmdHelp[] = {
     {"configstrings", "prints the configstrings the server has sent"},
     {"showip", "prints this machine's network addresses"},
 
-    {"globalservers", "asks Steam for the server list\n"
-                      "usage: globalservers <source> [protocol] [keywords]\n"
-                      "the source is 0 internet, 1 LAN, 2 friends, 3 favourites, 4 history"},
+    {"globalservers", "requests the Internet server list\n"
+                      "usage: globalservers <source>\n"
+                      "0 internet, 1 LAN, 2 friends, 3 favourites, 4 history, 5 Quake III Arena"},
     {"localservers", "looks for servers on this network"},
     {"friends", "prints the Steam friends list\n"
                 "usage: friends [join|invite|profile <number>]\n"

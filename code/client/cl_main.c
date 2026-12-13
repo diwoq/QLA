@@ -165,6 +165,10 @@ static qboolean cl_workshopRestart;
 static int cl_steamServersTaken;
 static qboolean cl_steamServersPending;
 static int cl_steamServerSlot[MAX_GLOBAL_SERVERS];
+static int cl_q3aMasterDeadline;
+static netadr_t cl_q3aMasters[2];
+static int cl_numQ3AMasters;
+static cvar_t* cl_q3aMaster[2];
 
 extern void SV_BotFrame(int time);
 void CL_CheckForResend(void);
@@ -2929,7 +2933,14 @@ void CL_ServersResponsePacket(const netadr_t* from, msg_t* msg, qboolean extende
     byte* buffptr;
     byte* buffend;
 
-    Com_Printf("CL_ServersResponsePacket from %s\n", NET_AdrToStringwPort(*from));
+    if (!cls.q3aBrowser || Sys_Milliseconds() >= cl_q3aMasterDeadline) {
+        return;
+    }
+    for (i = 0; i < cl_numQ3AMasters && !NET_CompareAdr(*from, cl_q3aMasters[i]); i++) {
+    }
+    if (i == cl_numQ3AMasters) {
+        return;
+    }
 
     if (cls.numglobalservers == -1) {
         cls.numglobalservers = 0;
@@ -2947,7 +2958,7 @@ void CL_ServersResponsePacket(const netadr_t* from, msg_t* msg, qboolean extende
         buffptr++;
     } while (buffptr < buffend);
 
-    while (buffptr + 1 < buffend) {
+    while (buffend - buffptr > 1) {
         if (*buffptr == '\\') {
             buffptr++;
 
@@ -3011,7 +3022,7 @@ void CL_ServersResponsePacket(const netadr_t* from, msg_t* msg, qboolean extende
     cls.numglobalservers = count;
     total = count + cls.numGlobalServerAddresses;
 
-    Com_Printf("%d servers parsed (total %d)\n", numservers, total);
+    Com_DPrintf("%d servers parsed (total %d)\n", numservers, total);
 }
 
 #define CL_MAX_REDIRECTS 3
@@ -4485,6 +4496,8 @@ void CL_Init(void) {
     cl_motdString = Cvar_Get("cl_motdString", "", CVAR_ROM);
 
     Cvar_Get("cl_maxPing", "800", CVAR_ARCHIVE);
+    cl_q3aMaster[0] = Cvar_Get("cl_q3aMaster1", "master.quake3arena.com", CVAR_ARCHIVE);
+    cl_q3aMaster[1] = Cvar_Get("cl_q3aMaster2", "directory.ioquake3.org", CVAR_ARCHIVE);
 
     cl_lanForcePackets = Cvar_Get("cl_lanForcePackets", "1", CVAR_ARCHIVE);
 
@@ -4718,22 +4731,20 @@ void CL_ServerInfoPacket(netadr_t from, msg_t* msg) {
     char* infoString;
     int prot;
     char* gamename;
-    qboolean gameMismatch;
+    qboolean q3a = cls.q3aBrowser && cls.pingUpdateSource == AS_GLOBAL;
 
     infoString = MSG_ReadString(msg);
 
     gamename = Info_ValueForKey(infoString, "gamename");
 
-    gameMismatch = !*gamename || strcmp(gamename, com_gamename->string) != 0;
-
-    if (gameMismatch) {
+    if (!q3a && (!*gamename || strcmp(gamename, com_gamename->string) != 0)) {
         Com_DPrintf("Game mismatch in info packet: %s\n", infoString);
         return;
     }
 
     prot = atoi(Info_ValueForKey(infoString, "protocol"));
 
-    if (prot != com_protocol->integer) {
+    if (prot != (q3a ? Q3A_PROTOCOL_VERSION : com_protocol->integer)) {
         Com_DPrintf("Different protocol info packet: %s\n", infoString);
         return;
     }
@@ -4741,6 +4752,9 @@ void CL_ServerInfoPacket(netadr_t from, msg_t* msg) {
     for (i = 0; i < MAX_PINGREQUESTS; i++) {
         if (cl_pinglist[i].adr.port && !cl_pinglist[i].time && NET_CompareAdr(from, cl_pinglist[i].adr)) {
             cl_pinglist[i].time = Sys_Milliseconds() - cl_pinglist[i].start;
+            if (cl_pinglist[i].time < 1) {
+                cl_pinglist[i].time = 1;
+            }
             Com_DPrintf("ping time %dms from %s\n", cl_pinglist[i].time, NET_AdrToString(from));
 
             Q_strncpyz(cl_pinglist[i].info, infoString, sizeof(cl_pinglist[i].info));
@@ -4758,7 +4772,7 @@ void CL_ServerInfoPacket(netadr_t from, msg_t* msg) {
                     break;
             }
             Info_SetValueForKey(cl_pinglist[i].info, "nettype", va("%d", type));
-            CL_SetServerInfoByAddress(from, infoString, cl_pinglist[i].time);
+            CL_SetServerInfoByAddress(from, cl_pinglist[i].info, cl_pinglist[i].time);
 
             return;
         }
@@ -4804,7 +4818,7 @@ serverStatus_t* CL_GetServerStatus(netadr_t from) {
         }
     }
     for (i = 0; i < MAX_SERVERSTATUSREQUESTS; i++) {
-        if (cl_serverStatusList[i].retrieved) {
+        if (!cl_serverStatusList[i].address.port || cl_serverStatusList[i].retrieved) {
             return &cl_serverStatusList[i];
         }
     }
@@ -4836,7 +4850,9 @@ int CL_ServerStatus(char* serverAddress, char* serverStatusString, int maxLen) {
     }
     serverStatus = CL_GetServerStatus(to);
     if (!serverStatusString) {
-        serverStatus->retrieved = qtrue;
+        if (NET_CompareAdr(to, serverStatus->address)) {
+            Com_Memset(serverStatus, 0, sizeof(*serverStatus));
+        }
         return qfalse;
     }
 
@@ -4857,7 +4873,7 @@ int CL_ServerStatus(char* serverAddress, char* serverStatusString, int maxLen) {
             return qfalse;
         }
     }
-    else if (serverStatus->retrieved) {
+    else if (!serverStatus->address.port || serverStatus->retrieved) {
         serverStatus->address = to;
         serverStatus->print = qfalse;
         serverStatus->pending = qtrue;
@@ -5011,7 +5027,7 @@ void CL_ServerStatusResponse(netadr_t from, msg_t* msg) {
             break;
         }
     }
-    if (!serverStatus) {
+    if (!serverStatus || !serverStatus->pending) {
         return;
     }
 
@@ -5081,29 +5097,72 @@ void CL_ServerStatusResponse(netadr_t from, msg_t* msg) {
     }
 }
 
+static void CL_RequestQ3AServers(void) {
+    int i;
+
+    cl_numQ3AMasters = 0;
+    for (i = 0; i < ARRAY_LEN(cl_q3aMaster); i++) {
+        const char* master = cl_q3aMaster[i]->string;
+        netadr_t* address = &cl_q3aMasters[cl_numQ3AMasters];
+        int resolved;
+
+        if (!*master) {
+            continue;
+        }
+        resolved = NET_StringToAdr(master, address, NA_IP);
+        if (!resolved) {
+            Com_Printf("Could not resolve %s\n", master);
+            continue;
+        }
+        if (resolved == 2) {
+            address->port = BigShort(PORT_MASTER);
+        }
+        Com_Printf("Requesting Quake III Arena servers from %s...\n", master);
+        cl_numQ3AMasters++;
+    }
+    cl_q3aMasterDeadline = Sys_Milliseconds() + Q3A_MASTER_TIMEOUT;
+    for (i = 0; i < cl_numQ3AMasters; i++) {
+        NET_OutOfBandPrint(NS_CLIENT, cl_q3aMasters[i], "getservers %d full empty", Q3A_PROTOCOL_VERSION);
+    }
+}
+
 void CL_GlobalServers_f(void) {
     int source;
     int i;
 
     if (Cmd_Argc() < 2) {
-        Com_Printf("usage: globalservers <0-4> [protocol] [keywords]\n");
+        Com_Printf("usage: globalservers <0-5>\n");
         return;
     }
 
     source = atoi(Cmd_Argv(1));
-    if (source < 0 || source > 4) {
+    if (source == GLOBAL_SOURCE_Q3A && !Q_stricmp(Cmd_Argv(2), "stop")) {
+        cl_q3aMasterDeadline = 0;
+        return;
+    }
+    if (source < 0 || source > GLOBAL_SOURCE_Q3A) {
         source = 0;
     }
+    if (cls.q3aBrowser || source == GLOBAL_SOURCE_Q3A) {
+        Com_Memset(cl_pinglist, 0, sizeof(cl_pinglist));
+    }
+    cls.q3aBrowser = source == GLOBAL_SOURCE_Q3A;
 
     for (i = 0; i < MAX_GLOBAL_SERVERS; i++) {
         qboolean visible = cls.globalServers[i].visible;
 
         Com_Memset(&cls.globalServers[i], 0, sizeof(cls.globalServers[i]));
-        cls.globalServers[i].visible = visible;
+        cls.globalServers[i].visible = cls.q3aBrowser || visible;
     }
     cls.numglobalservers = 0;
     cls.numGlobalServerAddresses = 0;
     cls.pingUpdateSource = AS_GLOBAL;
+    if (cls.q3aBrowser) {
+        Steam_StopServerList();
+        cl_steamServersPending = qfalse;
+        CL_RequestQ3AServers();
+        return;
+    }
     cl_steamServersTaken = 0;
     cl_steamServersPending = qtrue;
 
@@ -5591,6 +5650,9 @@ void CL_SteamServersFrame(void) {
     int i;
     int j;
 
+    if (cls.q3aBrowser) {
+        return;
+    }
     count = Steam_ServerListCount();
     while (cl_steamServersTaken < count && cls.numglobalservers < MAX_GLOBAL_SERVERS) {
         unsigned int ip = 0;
@@ -5713,7 +5775,9 @@ void CL_GetPing(int n, char* buf, int buflen, int* pingtime) {
         }
     }
 
-    CL_SetServerInfoByAddress(cl_pinglist[n].adr, cl_pinglist[n].info, cl_pinglist[n].time);
+    if (time) {
+        CL_SetServerInfoByAddress(cl_pinglist[n].adr, cl_pinglist[n].time ? cl_pinglist[n].info : NULL, cl_pinglist[n].time);
+    }
 
     *pingtime = time;
 }
@@ -5848,6 +5912,7 @@ qboolean CL_UpdateVisiblePings_f(int source) {
                         memcpy(&cl_pinglist[j].adr, &server[i].adr, sizeof(netadr_t));
                         cl_pinglist[j].start = Sys_Milliseconds();
                         cl_pinglist[j].time = 0;
+                        cl_pinglist[j].info[0] = '\0';
                         NET_OutOfBandPrint(NS_CLIENT, cl_pinglist[j].adr, "getinfo xxx");
                         slots++;
                     }
@@ -5857,6 +5922,7 @@ qboolean CL_UpdateVisiblePings_f(int source) {
                         if (cls.numGlobalServerAddresses > 0) {
                             cls.numGlobalServerAddresses--;
                             CL_InitServerInfo(&server[i], &cls.globalServerAddresses[cls.numGlobalServerAddresses]);
+                            status = qtrue;
                         }
                     }
                 }

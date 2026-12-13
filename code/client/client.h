@@ -259,6 +259,7 @@ typedef struct {
     serverInfo_t localServers[MAX_OTHER_SERVERS];
 
     int numglobalservers;
+    qboolean q3aBrowser;
     serverInfo_t globalServers[MAX_GLOBAL_SERVERS];
     int numGlobalServerAddresses;
     netadr_t globalServerAddresses[MAX_GLOBAL_SERVERS];
