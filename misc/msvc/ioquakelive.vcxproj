@@ -97,7 +97,7 @@
     <OutDir>..\..\build\$(Configuration)\$(PlatformTarget)\</OutDir>
     <IntDir>..\..\build\$(Configuration)\$(PlatformTarget)\$(ProjectName)\</IntDir>
     <LinkIncremental>false</LinkIncremental>
-    <TargetName>$(ProjectName).$(PlatformShortName)</TargetName>
+    <TargetName>quake_la</TargetName>
     <EmbedManifest>false</EmbedManifest>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
@@ -105,20 +105,20 @@
     <IntDir>..\..\build\$(Configuration)\$(PlatformTarget)\$(ProjectName)\</IntDir>
     <LinkIncremental>true</LinkIncremental>
     <EmbedManifest>false</EmbedManifest>
-    <TargetName>$(ProjectName).$(PlatformShortName)</TargetName>
+    <TargetName>quake_la</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <OutDir>..\..\build\$(Configuration)\x64\</OutDir>
     <IntDir>..\..\build\$(Configuration)\x64\$(ProjectName)\</IntDir>
     <LinkIncremental>false</LinkIncremental>
-    <TargetName>$(ProjectName).x86_64</TargetName>
+    <TargetName>quake_la</TargetName>
     <EmbedManifest>false</EmbedManifest>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">
     <OutDir>..\..\build\$(Configuration)\arm64\</OutDir>
     <IntDir>..\..\build\$(Configuration)\arm64\$(ProjectName)\</IntDir>
     <LinkIncremental>false</LinkIncremental>
-    <TargetName>$(ProjectName).arm64</TargetName>
+    <TargetName>quake_la</TargetName>
     <EmbedManifest>false</EmbedManifest>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -126,14 +126,14 @@
     <IntDir>..\..\build\$(Configuration)\x64\$(ProjectName)\</IntDir>
     <LinkIncremental>true</LinkIncremental>
     <EmbedManifest>false</EmbedManifest>
-    <TargetName>$(ProjectName).x86_64</TargetName>
+    <TargetName>quake_la</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">
     <OutDir>..\..\build\$(Configuration)\arm64\</OutDir>
     <IntDir>..\..\build\$(Configuration)\arm64\$(ProjectName)\</IntDir>
     <LinkIncremental>true</LinkIncremental>
     <EmbedManifest>false</EmbedManifest>
-    <TargetName>$(ProjectName).arm64</TargetName>
+    <TargetName>quake_la</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <Midl>
@@ -188,7 +188,7 @@
       <Command>copy /Y "..\..\code\libs\win32\SDL3.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\win32\libvorbis.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\win32\libvorbisfile.dll" "$(OutDir)" 2&gt;nul
-copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName.Replace('ioquakelive', 'ioquakelive-vulkan'))$(TargetExt)"
+copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName)-vulkan$(TargetExt)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-BinPk3.ps1" "$(TargetDir)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak01Pk3.ps1" "$(TargetDir)"</Command>
     </PostBuildEvent>
@@ -244,7 +244,7 @@ powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak0
       <Command>copy /Y "..\..\code\libs\win32\SDL3.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\win32\libvorbis.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\win32\libvorbisfile.dll" "$(OutDir)" 2&gt;nul
-copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName.Replace('ioquakelive', 'ioquakelive-vulkan'))$(TargetExt)"
+copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName)-vulkan$(TargetExt)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-BinPk3.ps1" "$(TargetDir)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak01Pk3.ps1" "$(TargetDir)"</Command>
     </PostBuildEvent>
@@ -298,7 +298,7 @@ powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak0
       <Command>copy /Y "..\..\code\libs\win64\SDL3.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\win64\libvorbis.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\win64\libvorbisfile.dll" "$(OutDir)" 2&gt;nul
-copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName.Replace('ioquakelive', 'ioquakelive-vulkan'))$(TargetExt)"
+copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName)-vulkan$(TargetExt)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-BinPk3.ps1" "$(TargetDir)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak01Pk3.ps1" "$(TargetDir)"</Command>
     </PostBuildEvent>
@@ -352,7 +352,7 @@ powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak0
       <Command>copy /Y "..\..\code\libs\winarm64\SDL3.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\winarm64\libvorbis.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\winarm64\libvorbisfile.dll" "$(OutDir)" 2&gt;nul
-copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName.Replace('ioquakelive', 'ioquakelive-vulkan'))$(TargetExt)"
+copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName)-vulkan$(TargetExt)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-BinPk3.ps1" "$(TargetDir)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak01Pk3.ps1" "$(TargetDir)"</Command>
     </PostBuildEvent>
@@ -423,7 +423,7 @@ powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak0
       <Command>copy /Y "..\..\code\libs\win64\SDL3.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\win64\libvorbis.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\win64\libvorbisfile.dll" "$(OutDir)" 2&gt;nul
-copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName.Replace('ioquakelive', 'ioquakelive-vulkan'))$(TargetExt)"
+copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName)-vulkan$(TargetExt)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-BinPk3.ps1" "$(TargetDir)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak01Pk3.ps1" "$(TargetDir)"</Command>
     </PostBuildEvent>
@@ -476,7 +476,7 @@ powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak0
       <Command>copy /Y "..\..\code\libs\winarm64\SDL3.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\winarm64\libvorbis.dll" "$(OutDir)" 2&gt;nul
 copy /Y "..\..\code\libs\winarm64\libvorbisfile.dll" "$(OutDir)" 2&gt;nul
-copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName.Replace('ioquakelive', 'ioquakelive-vulkan'))$(TargetExt)"
+copy /Y "$(TargetPath)" "$(TargetDir)$(TargetName)-vulkan$(TargetExt)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-BinPk3.ps1" "$(TargetDir)"
 powershell.exe -NoLogo -ExecutionPolicy Bypass -File "..\..\code\tools\Make-Pak01Pk3.ps1" "$(TargetDir)"</Command>
     </PostBuildEvent>

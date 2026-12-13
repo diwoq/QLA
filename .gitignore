@@ -1,5 +1,6 @@
 build
 Makefile.local
+/Build-QLA-Local.cmd
 *.swp
 *tags
 *~

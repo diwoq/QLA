@@ -246,12 +246,12 @@ jobs:
         } finally {
           $archive.Dispose()
         }
-        foreach ($binary in "ioquakelive.$env:BIN_ARCH.exe", "ioquakelive-vulkan.$env:BIN_ARCH.exe",
+        foreach ($binary in 'quake_la.exe', 'quake_la-vulkan.exe',
                             "opengl1$env:BIN_ARCH.dll", "opengl2$env:BIN_ARCH.dll",
                             "vulkan$env:BIN_ARCH.dll", 'SDL3.dll') {
           Get-Item -LiteralPath (Join-Path $env:BUILD_DIR $binary) | Out-Null
         }
-        Copy-Item "$env:BUILD_DIR/*.exe", "$env:BUILD_DIR/*.dll", COPYING.txt staging/
+        Copy-Item "$env:BUILD_DIR/quake_la.exe", "$env:BUILD_DIR/quake_la-vulkan.exe", "$env:BUILD_DIR/*.dll", COPYING.txt staging/
         Copy-Item $pak, "$env:BUILD_DIR/baseq3/pak01.pk3" staging/baseq3/
         Compress-Archive -Path staging/* -DestinationPath "QLA-windows-$env:BIN_ARCH.zip"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
