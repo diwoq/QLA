@@ -3082,6 +3082,21 @@ void CG_SetEndScoreboardMenu(void) {
 	case GT_AD:         menuScoreboard = Menus_FindByName("teamscore_menu_ad");      menuEndScoreboard = Menus_FindByName("endteamscore_menu_ad"); break;
 	default:            menuScoreboard = Menus_FindByName("teamscore_menu");         menuEndScoreboard = Menus_FindByName("endteamscore_menu"); break;
 	}
+#ifdef CGAME_Q3A
+	if (menuEndScoreboard) {
+		int i;
+
+		for (i = 0; i < menuEndScoreboard->itemCount; i++) {
+			itemDef_t *item = menuEndScoreboard->items[i];
+
+			// The vote buttons use their own groups and test the general vote cvar.
+			if ((item->cvarTest && !Q_stricmp(item->cvarTest, "ui_endMapVotingDisabled")) ||
+			    (item->window.group && !Q_stricmpn(item->window.group, "grpVoteMap", 10))) {
+				item->window.flags &= ~(WINDOW_VISIBLE | WINDOW_HASFOCUS | WINDOW_MOUSEOVER);
+			}
+		}
+	}
+#endif
 }
 
 static void CG_StartMenuCursor(void) {
