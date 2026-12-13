@@ -118,7 +118,7 @@ static struct {
     int numVerts;
     polyVert_t verts[INTRO_MAX_VERTS];
     char held[MAX_STRING_CHARS];
-} intro = {INTRO_IDLE, 0.0f, 0, 0, -1};
+} intro = {INTRO_DONE, 0.0f, 0, 0, -1};
 
 static float Intro_Clamp(float v) {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
