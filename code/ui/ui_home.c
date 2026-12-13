@@ -548,6 +548,9 @@ void UI_Home_Banner(void) {
         SM_Hit(0, y, smVW, h, HM_HIT_BANNER, index, NULL);
         return;
     }
+    if (!trap_Cvar_VariableValue("cl_checkUpdates")) {
+        return;
+    }
     trap_Cvar_VariableStringBuffer("cl_updateVersion", version, sizeof(version));
     trap_Cvar_VariableStringBuffer("cl_updateStatus", status, sizeof(status));
     if (!version[0] || !status[0]) {
@@ -1459,7 +1462,7 @@ static qboolean UI_Home_NotesWanted(void) {
     char version[32];
     char seen[32];
 
-    if (UI_Home_InMatch() || UI_Home_ErrorActive()) {
+    if (!trap_Cvar_VariableValue("cl_checkUpdates") || UI_Home_InMatch() || UI_Home_ErrorActive()) {
         return qfalse;
     }
     trap_Cvar_VariableStringBuffer("cl_updateStatus", status, sizeof(status));

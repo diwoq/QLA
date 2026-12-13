@@ -196,7 +196,6 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_GAME, "Teammate Indicators", "cg_teammatenames", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_cg_teammatenames, 3, "Names over your teammates, with their health and armor. Targeted shows them only near your crosshair.", 1},
     {ST_TAB_GAME, "Teammate POIs", "cg_teammatepois", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Markers over your teammates when Teammate Indicators is None.", 1},
     {ST_TAB_GAME, "Auto Stats", "ch_autostats", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Save the console with the final scores to a file under stats/ when a match ends.", 1},
-    {ST_TAB_GAME, "Check for Updates", "cl_checkupdates", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Ask at startup whether a newer version is out and say so in the main menu.", 1},
     {ST_TAB_GAME, "Ask to Open Steam", "com_steamprompt", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "At startup, offer to open Steam when it is not running.", 1},
     {ST_TAB_GAME, "Damage Numbers", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, -1},
     {ST_TAB_GAME, "Show For", "cg_damageplum", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_damageplum, 3, "Which weapons show a number for the damage you deal. Splash and Spread is the classic choice: the weapons whose damage varies from hit to hit.", 0},

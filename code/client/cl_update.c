@@ -1433,7 +1433,9 @@ void CL_UpdateApplyOnExit(void) {
 }
 
 void CL_UpdateInit(void) {
-    cl_checkUpdates = Cvar_Get("cl_checkUpdates", "1", CVAR_ARCHIVE);
+    // This fork is distributed separately from the ioquakezero update channel.
+    cl_checkUpdates = Cvar_Get("cl_checkUpdates", "0", CVAR_ROM);
+    Cvar_Set("cl_checkUpdates", "0");
     Cvar_Get("cl_updateVersion", "", CVAR_ROM);
     Cvar_Get("cl_updateStatus", "", CVAR_ROM);
     Cvar_Get("cl_updateProgress", "0", CVAR_ROM);
