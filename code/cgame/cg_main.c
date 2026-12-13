@@ -1084,6 +1084,9 @@ void CG_RegisterCvars(void) {
         }
     }
 
+#ifdef CGAME_Q3A
+    trap_Cvar_Register(NULL, "cg_q3aStatsRejected", "", CVAR_TEMP | CVAR_ROM);
+#endif
     trap_Cvar_Register(NULL, "cg_version", "1069 win-x86 May 25 2016 15:18:10", CVAR_ROM);
 
     trap_Cvar_Set("ui_voteactive", "0");
@@ -2922,6 +2925,24 @@ static const char* CG_FormatDamage(int dmg) {
     return va("%d", dmg);
 }
 
+static const char* CG_ScoreDamageText(const score_t* score) {
+#ifdef CGAME_Q3A
+    if (!cgs.q3aScoreStats[score->client].valid) {
+        return "";
+    }
+#endif
+    return CG_FormatDamage(score->damageDone);
+}
+
+static const char* CG_ScoreKillsDeathsText(const score_t* score) {
+#ifdef CGAME_Q3A
+    if (!cgs.q3aScoreStats[score->client].valid) {
+        return "";
+    }
+#endif
+    return va("%d/%d", score->frags, score->deaths);
+}
+
 static const char* CG_FeederColumnsFfa(score_t* sp, clientInfo_t* info, int column, qhandle_t* handle) {
     switch (column) {
         case 6:
@@ -2930,9 +2951,9 @@ static const char* CG_FeederColumnsFfa(score_t* sp, clientInfo_t* info, int colu
             if (sp->score == -9999 || sp->score == -999) return "";
             return va("%d", sp->score);
         case 8:
-            return va("%d/%d", sp->frags, sp->deaths);
+            return CG_ScoreKillsDeathsText(sp);
         case 9:
-            return CG_FormatDamage(sp->damageDone);
+            return CG_ScoreDamageText(sp);
         case 10:
             if (sp->damageDone > 0 && sp->bestWeapon > 0 && sp->bestWeapon < WP_NUM_WEAPONS)
                 *handle = cg_weapons[sp->bestWeapon].weaponIcon;
@@ -2956,13 +2977,18 @@ static const char* CG_FeederColumnsTdm(score_t* sp, clientInfo_t* info, int colu
             return va("%d", sp->score);
         case 7:
             if (CG_ScoreboardGameType() == GT_FREEZE)
-                return va("%d/%d", sp->frags, sp->deaths);
+                return CG_ScoreKillsDeathsText(sp);
             return va("%d", sp->net);
         case 8:
             if (CG_ScoreboardGameType() == GT_FREEZE)
                 return va("%d", sp->thaws);
-            return CG_FormatDamage(sp->damageDone);
+            return CG_ScoreDamageText(sp);
         case 9:
+#ifdef CGAME_Q3A
+            if (cgs.q3aPhysics.osp && CG_ScoreboardGameType() == GT_TEAM) {
+                return va("%d%%", sp->accuracy);
+            }
+#endif
             return va("%i", sp->ping);
     }
     return "";
@@ -2974,9 +3000,9 @@ static const char* CG_FeederColumnsCa(score_t* sp, clientInfo_t* info, int colum
             if (sp->score == -9999 || sp->score == -999) return "";
             return va("%d", sp->score);
         case 7:
-            return va("%d/%d", sp->frags, sp->deaths);
+            return CG_ScoreKillsDeathsText(sp);
         case 8:
-            return CG_FormatDamage(sp->damageDone);
+            return CG_ScoreDamageText(sp);
         case 9:
             if (sp->damageDone > 0 && sp->bestWeapon > 0 && sp->bestWeapon < WP_NUM_WEAPONS)
                 *handle = cg_weapons[sp->bestWeapon].weaponIcon;
@@ -2997,7 +3023,7 @@ static const char* CG_FeederColumnsCtf(score_t* sp, clientInfo_t* info, int colu
             if (sp->score == -9999 || sp->score == -999) return "";
             return va("%d", sp->score);
         case 7:
-            return va("%d/%d", sp->frags, sp->deaths);
+            return CG_ScoreKillsDeathsText(sp);
         case 8:
             return va("%d", sp->captures);
         case 9:
@@ -3064,6 +3090,68 @@ static const char* CG_ClubName(const clientInfo_t* info, int wide, int fit) {
     return CG_ScoreboardName(info->name, wide, fit);
 }
 
+#ifdef CGAME_Q3A
+static const char* CG_Q3AFeederStats(const score_t* score, int column) {
+    const q3aScoreStats_t* stats = &cgs.q3aScoreStats[score->client];
+    int gameType = CG_ScoreboardGameType();
+
+    if (column == 2 || column == 3) {
+        return stats->valid ? va("%d", column == 2 ? stats->kills : stats->deaths) : "";
+    }
+
+    if (gameType == GT_CA) {
+        if (column == 6) {
+            return va("%d%%", score->accuracy);
+        }
+        if (column == 16) {
+            return va("%4i", score->time);
+        }
+        if (!stats->valid) {
+            return "";
+        }
+
+        if (column == 4 || column == 5) {
+            return va("%d", column == 4 ? stats->damageGiven : stats->damageReceived);
+        }
+        if (column == 7) {
+            return va("%d", stats->weapons[WP_GAUNTLET].kills);
+        }
+        if (column >= 8 && column <= 14) {
+            const duelWeaponStats_t* weapon = &stats->weapons[WP_MACHINEGUN + column - 8];
+            return weapon->atts ? va("^3%d ^7%d%%", weapon->kills, weapon->accuracy) : va("%d", weapon->kills);
+        }
+        return "";
+    }
+
+    if (gameType == GT_TEAM || gameType == GT_FREEZE) {
+        if (column == 7 && gameType == GT_TEAM) {
+            return va("%d", score->net);
+        }
+        if (column == 17) {
+            return va("%4i", score->time);
+        }
+        column -= 2;
+    } else if (column == 18) {
+        return va("%4i", score->time);
+    }
+    if (column == 8) {
+        return va("%d%%", score->accuracy);
+    }
+    if (!stats->valid) {
+        return "";
+    }
+    switch (column) {
+        case 6: return va("%d", stats->damageGiven);
+        case 7: return va("%d", stats->damageReceived);
+        case 9: return va("%d", stats->redArmor);
+        case 10: return va("%d", stats->yellowArmor);
+        case 11: return va("%d", stats->greenArmor);
+        case 12: return va("%d", stats->megaHealth);
+        default: return "";
+    }
+}
+#endif
+
 static const char* CG_FeederItemTextStats(float feederID, int index, int column, qhandle_t* handle) {
     int scoreIndex = 0;
     int team = (feederID == FEEDER_REDTEAM_STATS) ? TEAM_RED : TEAM_BLUE;
@@ -3074,6 +3162,12 @@ static const char* CG_FeederItemTextStats(float feederID, int index, int column,
     if (!info || !info->infoValid || sp->team == TEAM_SPECTATOR) {
         return "";
     }
+
+#ifdef CGAME_Q3A
+    if (column >= 2 && (cgs.q3aPhysics.osp || cgs.q3aScoreStats[sp->client].valid)) {
+        return CG_Q3AFeederStats(sp, column);
+    }
+#endif
 
     switch (column) {
         case 0:

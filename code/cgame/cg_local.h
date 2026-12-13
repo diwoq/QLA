@@ -367,6 +367,16 @@ typedef struct {
     duelWeaponStats_t weaponStats[MAX_WEAPONS];
 } duelScore_t;
 
+#ifdef CGAME_Q3A
+typedef struct {
+    qboolean valid;
+    duelWeaponStats_t weapons[WP_GRAPPLING_HOOK + 1];
+    int kills, deaths;
+    int damageGiven, damageReceived;
+    int megaHealth, greenArmor, redArmor, yellowArmor;
+} q3aScoreStats_t;
+#endif
+
 typedef struct {
     int ra, ya, ga, mh, quad, bs, regen, haste, invis, flag, medkit;
     int quadTime, bsTime, regenTime, hasteTime, invisTime, flagTime;
@@ -1397,6 +1407,13 @@ typedef struct {
 #ifdef CGAME_Q3A
     int q3aPmoveMsec;
     qboolean q3aFreeze;
+    q3aScoreStats_t q3aScoreStats[MAX_CLIENTS];
+    int q3aStatsDeadline;
+    int q3aStatsNextRequest;
+    int q3aStatsTimeouts;
+    qboolean q3aStatsUnavailable;
+    qboolean q3aFinalStatsRequested;
+    qboolean q3aFinalScoreRequested;
     qboolean q3aFrozenClients[MAX_CLIENTS];
     int q3aDstatusReceivedTime;
     int q3aDstatusNextRequest;
@@ -2246,6 +2263,7 @@ void CG_ExecuteNewServerCommands(int latestSequence);
 extern vmCvar_t cg_freezeGetDstatus;
 extern vmCvar_t cg_smoothClients;
 void CG_Q3ARequestFreezeStatus(void);
+void CG_Q3ARequestScoreStats(void);
 #endif
 int CG_ScoreboardGameType(void);
 #ifdef CGAME_Q3A

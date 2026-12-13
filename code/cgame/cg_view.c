@@ -1155,10 +1155,18 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
     CG_Q3ARequestFreezeStatus();
 #endif
 
-    if (cg.showScores && !cg.demoPlayback && cg.scoresRequestTime + 2000 < cg.time) {
+    if ((cg.showScores
+#ifdef CGAME_Q3A
+         || (cgs.q3aPhysics.osp && cg.scoreBoardShowing && cg.snap->ps.pm_type != PM_INTERMISSION)
+#endif
+        ) && !cg.demoPlayback && cg.scoresRequestTime + 2000 < cg.time) {
         cg.scoresRequestTime = cg.time;
         trap_SendClientCommand("score");
     }
+
+#ifdef CGAME_Q3A
+    CG_Q3ARequestScoreStats();
+#endif
 
     trap_SetUserCmdValue(cg.weaponSelect, cg.weaponPrimaryQueued,
                          cg.zoomSensitivity, cg.fovTarget);

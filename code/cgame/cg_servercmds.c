@@ -457,6 +457,208 @@ int CG_ScoreboardGameType(void) {
     return cgs.gametype;
 }
 
+#ifdef CGAME_Q3A
+static void CG_Q3AUpdateScoreStats(void) {
+    int i, duelCount = 0;
+
+    if (cgs.gametype == GT_DUEL) {
+        memset(cg.duelScores, 0, sizeof(cg.duelScores));
+        cg.duelScores[0].clientNum = cg.duelScores[1].clientNum = -1;
+        cg.duelScoresValid = qfalse;
+    }
+
+    for (i = 0; i < cg.numScores; i++) {
+        score_t* score = &cg.scores[i];
+        const q3aScoreStats_t* stats = &cgs.q3aScoreStats[score->client];
+
+        score->damageDone = stats->damageGiven;
+        score->damageReceived = stats->damageReceived;
+        score->frags = stats->kills;
+        score->deaths = stats->deaths;
+
+        if (cgs.gametype == GT_DUEL && score->team == TEAM_FREE && duelCount < 2) {
+            duelScore_t* duel = &cg.duelScores[duelCount++];
+
+            duel->clientNum = score->client;
+            duel->score = score->score;
+            duel->ping = score->ping;
+            duel->time = score->time;
+            duel->accuracy = score->accuracy;
+            duel->awardExcellent = score->excellentCount;
+            duel->awardImpressive = score->impressiveCount;
+            duel->awardHumiliation = score->guantletCount;
+            duel->kills = stats->kills;
+            duel->deaths = stats->deaths;
+            duel->damage = stats->damageGiven;
+            duel->redArmorPickups = stats->redArmor;
+            duel->yellowArmorPickups = stats->yellowArmor;
+            duel->greenArmorPickups = stats->greenArmor;
+            duel->megaHealthPickups = stats->megaHealth;
+            memcpy(duel->weaponStats, stats->weapons + 1, (ARRAY_LEN(stats->weapons) - 1) * sizeof(duel->weaponStats[0]));
+            cg.duelScoresValid = qtrue;
+        }
+    }
+
+    if (cgs.gametype == GT_DUEL && duelCount > 0) {
+        cgs.score1stPlayer = cg.duelScores[0].score;
+        cgs.score2ndPlayer = duelCount == 2 ? cg.duelScores[1].score : SCORE_NOT_PRESENT;
+        Q_strncpyz(cgs.name1stPlayer, cgs.clientinfo[cg.duelScores[0].clientNum].name, sizeof(cgs.name1stPlayer));
+        Q_strncpyz(cgs.name2ndPlayer, duelCount == 2 ? cgs.clientinfo[cg.duelScores[1].clientNum].name : "",
+                   sizeof(cgs.name2ndPlayer));
+    }
+}
+
+static qboolean CG_Q3AStatsNumber(int index, long long min, long long max, long long* value) {
+    const char* text = CG_Argv(index);
+    char* end;
+
+    *value = strtoll(text, &end, 10);
+    return end != text && !*end && *value >= min && *value <= max;
+}
+
+static void CG_ParseQ3AXStats(void) {
+    q3aScoreStats_t stats = {0};
+    int i, client, mask, arg = 1;
+    long long value, hits, attempts;
+    int* totals[] = {&stats.damageGiven, &stats.damageReceived, &stats.megaHealth,
+                     &stats.greenArmor, &stats.redArmor, &stats.yellowArmor};
+
+    if (!CG_Q3AStatsNumber(arg++, 0, MAX_CLIENTS - 1, &value)) {
+        return;
+    }
+    client = (int)value;
+    if (!cgs.clientinfo[client].infoValid ||
+        !CG_Q3AStatsNumber(arg++, 0, (1 << (WP_GRAPPLING_HOOK + 1)) - 2, &value) || (value & 1)) {
+        return;
+    }
+    mask = (int)value;
+    for (i = WP_GAUNTLET; i <= WP_GRAPPLING_HOOK; i++) {
+        duelWeaponStats_t* weapon = &stats.weapons[i];
+
+        if (!(mask & (1 << i))) {
+            continue;
+        }
+        // OSP packs pickups and drops in the upper halves of the attempt and hit counts.
+        if (!CG_Q3AStatsNumber(arg++, -2147483648LL, 4294967295LL, &hits) ||
+            !CG_Q3AStatsNumber(arg++, -2147483648LL, 4294967295LL, &attempts) ||
+            !CG_Q3AStatsNumber(arg++, 0, INT_MAX / WP_NUM_WEAPONS, &value)) {
+            return;
+        }
+        weapon->hits = (int)(hits & 0xffff);
+        weapon->atts = (int)(attempts & 0xffff);
+        weapon->kills = (int)value;
+        weapon->accuracy = weapon->atts ? 100 * weapon->hits / weapon->atts : 0;
+        stats.kills += weapon->kills;
+
+        if (!CG_Q3AStatsNumber(arg++, 0, INT_MAX / WP_NUM_WEAPONS, &value)) {
+            return;
+        }
+        stats.deaths += (int)value;
+    }
+    // The first two totals are armor and health taken.
+    for (i = 0; i < 2; i++) {
+        if (!CG_Q3AStatsNumber(arg++, INT_MIN, INT_MAX, &value)) {
+            return;
+        }
+    }
+    for (i = 0; i < ARRAY_LEN(totals); i++) {
+        if (!CG_Q3AStatsNumber(arg++, 0, INT_MAX, &value)) {
+            return;
+        }
+        *totals[i] = (int)value;
+    }
+
+    stats.valid = qtrue;
+    cgs.q3aScoreStats[client] = stats;
+    cgs.q3aStatsDeadline = 0;
+    cgs.q3aStatsTimeouts = 0;
+    CG_Q3AUpdateScoreStats();
+}
+
+// Keep the rejection list in an engine cvar so it survives a cgame reload.
+static qboolean CG_Q3AStatsRejected(qboolean remember) {
+    char address[MAX_OSPATH], token[MAX_OSPATH + 3], list[MAX_STRING_CHARS];
+
+    trap_Cvar_VariableStringBuffer("cl_currentServerAddress", address, sizeof(address));
+    if (!address[0] || strchr(address, '|')) {
+        return qfalse;
+    }
+    Com_sprintf(token, sizeof(token), "|%s|", address);
+    Q_strlwr(token);
+    trap_Cvar_VariableStringBuffer("cg_q3aStatsRejected", list, sizeof(list));
+    if (strstr(list, token)) {
+        return qtrue;
+    }
+    if (remember && strlen(list) + strlen(token) < sizeof(list)) {
+        Q_strcat(list, sizeof(list), token);
+        trap_Cvar_Set("cg_q3aStatsRejected", list);
+    }
+    return qfalse;
+}
+
+static void CG_Q3ACheckStatsRejection(const char* message) {
+    char text[MAX_STRING_CHARS];
+    char* end;
+
+    if (!cgs.q3aStatsDeadline) {
+        return;
+    }
+    Q_strncpyz(text, message, sizeof(text));
+    end = strpbrk(text, "\r\n");
+    if (end) {
+        *end = '\0';
+    }
+    Q_CleanStr(text);
+    if (!Q_stricmp(text, "Unknown command: statsall") || !Q_stricmp(text, "Unknown command statsall")) {
+        cgs.q3aStatsUnavailable = qtrue;
+        cgs.q3aStatsDeadline = 0;
+        CG_Q3AStatsRejected(qtrue);
+    }
+}
+
+void CG_Q3ARequestScoreStats(void) {
+    const qboolean intermission = cg.snap->ps.pm_type == PM_INTERMISSION;
+    const qboolean onscreen = cg.showScores || cg.scoreBoardShowing || intermission;
+
+    if (!cgs.q3aPhysics.osp || cg.demoPlayback || cgs.q3aStatsUnavailable) {
+        return;
+    }
+    if (cgs.q3aStatsDeadline && cg.time >= cgs.q3aStatsDeadline) {
+        cgs.q3aStatsDeadline = 0;
+        if (++cgs.q3aStatsTimeouts >= 2) {
+            cgs.q3aStatsUnavailable = qtrue;
+            return;
+        }
+        cgs.q3aStatsNextRequest = cg.time + 4000;
+        cgs.q3aFinalStatsRequested = qfalse;
+    }
+    if (!onscreen || cgs.q3aStatsDeadline ||
+        (intermission && cgs.q3aFinalStatsRequested)) {
+        return;
+    }
+    if (intermission && !cgs.q3aFinalScoreRequested) {
+        cgs.q3aFinalScoreRequested = qtrue;
+        if (cg.time - cg.scoresRequestTime >= 500) {
+            cg.scoresRequestTime = cg.time;
+            trap_SendClientCommand("score");
+        }
+    }
+    if (!cg.scoresRequestTime || cg.time - cg.scoresRequestTime < 500 ||
+        cg.time < cgs.q3aStatsNextRequest ||
+        (!intermission && cg.time - cg.scoresRequestTime >= 2000)) {
+        return;
+    }
+    if (CG_Q3AStatsRejected(qfalse)) {
+        cgs.q3aStatsUnavailable = qtrue;
+        return;
+    }
+    cgs.q3aStatsDeadline = cg.time + 3000;
+    cgs.q3aStatsNextRequest = cg.time + 4000;
+    cgs.q3aFinalStatsRequested = intermission;
+    trap_SendClientCommand("statsall");
+}
+#endif
+
 static void CG_ParseScores(void) {
     int i, idx;
 #ifdef CGAME_Q3A
@@ -481,8 +683,14 @@ static void CG_ParseScores(void) {
         sp->ping = atoi(CG_Argv(idx++));
         sp->time = atoi(CG_Argv(idx++));
 #ifdef CGAME_Q3A
-        idx++; // score flags
+        int scoreFlags = atoi(CG_Argv(idx++));
         int powerups = atoi(CG_Argv(idx++));
+
+        if (cgs.q3aFreeze) {
+            sp->thaws = scoreFlags;
+        } else if (cgs.q3aPhysics.osp && cgs.gametype == GT_TEAM) {
+            sp->net = scoreFlags;
+        }
 #else
         idx += 2;
 #endif
@@ -519,6 +727,9 @@ static void CG_ParseScores(void) {
         }
 #endif
     }
+#ifdef CGAME_Q3A
+    CG_Q3AUpdateScoreStats();
+#endif
     CG_SetScoreboardSelection();
 }
 
@@ -1235,6 +1446,12 @@ static void CG_ConfigStringModified(void) {
         if (num - CS_PLAYERS == cg.clientNum) {
             cg.reloadOtherClients = qtrue;
         }
+#ifdef CGAME_Q3A
+        if (!str[0]) {
+            memset(&cgs.q3aScoreStats[num - CS_PLAYERS], 0, sizeof(cgs.q3aScoreStats[0]));
+            CG_Q3AUpdateScoreStats();
+        }
+#endif
         CG_NewClientInfo(num - CS_PLAYERS);
         CG_BuildSpectatorString();
     } else if (num == CS_FLAGSTATUS) {
@@ -1655,6 +1872,9 @@ static void CG_MapRestart(void) {
 #ifdef CGAME_Q3A
     cgs.q3aDstatusReceivedTime = 0;
     cgs.q3aDstatusNextRequest = 0;
+    cgs.q3aStatsDeadline = cgs.q3aStatsNextRequest = cgs.q3aStatsTimeouts = 0;
+    cgs.q3aFinalStatsRequested = cgs.q3aFinalScoreRequested = qfalse;
+    memset(cgs.q3aScoreStats, 0, sizeof(cgs.q3aScoreStats));
     memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
 #endif
     if (cg_showmiss.integer) {
@@ -1963,6 +2183,10 @@ static void CG_ServerCommand(void) {
     }
 
 #ifdef CGAME_Q3A
+    if (!strcmp(cmd, "xstats1")) {
+        CG_ParseQ3AXStats();
+        return;
+    }
     if (!strcmp(cmd, "dstatus")) {
         CG_ParseQ3AFreezeStatus();
         return;
@@ -2012,6 +2236,9 @@ static void CG_ServerCommand(void) {
     }
 
     if (!strcmp(cmd, "print")) {
+#ifdef CGAME_Q3A
+        CG_Q3ACheckStatsRejection(CG_Argv(1));
+#endif
         CG_Printf("%s", CG_Argv(1));
         cmd = CG_Argv(1);
         if (!Q_stricmpn(cmd, "vote failed", 11) || !Q_stricmpn(cmd, "team vote failed", 16)) {

@@ -2435,6 +2435,9 @@ static void CG_DrawDuelPlayerFrags(rectDef_t *rect, float scale, vec4_t color, i
     duelScore_t *ds = &cg.duelScores[idx];
     const char *s;
     if (!CG_DuelStatShown(ds)) return;
+#ifdef CGAME_Q3A
+    if (ds->clientNum < 0 || !cgs.q3aScoreStats[ds->clientNum].valid) return;
+#endif
     s = va("%i", ds->kills);
     CG_OwnerDrawText(CG_OwnerDrawAlignX(rect, s, scale, align), rect->y, scale, color, s, 0, 0, textStyle);
 }
@@ -2444,6 +2447,9 @@ static void CG_DrawDuelPlayerDeaths(rectDef_t *rect, float scale, vec4_t color, 
     duelScore_t *ds = &cg.duelScores[idx];
     const char *s;
     if (!CG_DuelStatShown(ds)) return;
+#ifdef CGAME_Q3A
+    if (ds->clientNum < 0 || !cgs.q3aScoreStats[ds->clientNum].valid) return;
+#endif
     s = va("%i", ds->deaths);
     CG_OwnerDrawText(CG_OwnerDrawAlignX(rect, s, scale, align), rect->y, scale, color, s, 0, 0, textStyle);
 }
@@ -2453,6 +2459,9 @@ static void CG_DrawDuelPlayerDmg(rectDef_t *rect, float scale, vec4_t color, int
     duelScore_t *ds = &cg.duelScores[idx];
     const char *s;
     if (!CG_DuelStatShown(ds)) return;
+#ifdef CGAME_Q3A
+    if (ds->clientNum < 0 || !cgs.q3aScoreStats[ds->clientNum].valid) return;
+#endif
     s = va("%i", ds->damage);
     CG_OwnerDrawText(CG_OwnerDrawAlignX(rect, s, scale, align), rect->y, scale, color, s, 0, 0, textStyle);
 }
@@ -2667,6 +2676,14 @@ static void CG_DrawDuelHealthArmorBar(rectDef_t *rect, int ownerDraw) {
 
 static duelWeaponStats_t *CG_DuelWeaponStats(int player, int ownerDraw) {
     int w = CG_OwnerDrawWeaponIndex(ownerDraw);
+#ifdef CGAME_Q3A
+    int client = cg.duelScores[player].clientNum;
+
+    if (!cg.duelScoresValid || client < 0 || client >= MAX_CLIENTS ||
+        !cgs.q3aScoreStats[client].valid || w > WP_GRAPPLING_HOOK) {
+        return NULL;
+    }
+#endif
 
     if (w <= 0 || w > 14) {
         return NULL;
@@ -2699,6 +2716,10 @@ static void CG_DrawDuelWeaponShots(rectDef_t *rect, float scale, vec4_t color, i
 }
 
 static void CG_DrawDuelWeaponDmg(rectDef_t *rect, float scale, vec4_t color, int textStyle, int align, int ownerDraw) {
+#ifdef CGAME_Q3A
+    // OSP xstats1 reports total match damage only.
+    return;
+#endif
     duelWeaponStats_t *ws = CG_DuelWeaponStats(CG_DuelPlayerIndex(ownerDraw), ownerDraw);
     const char *s;
     if (!ws) return;
@@ -2712,9 +2733,9 @@ static void CG_DrawDuelWeaponAcc(rectDef_t *rect, float scale, vec4_t color, int
     duelWeaponStats_t *theirs = CG_DuelWeaponStats(player ^ 1, ownerDraw);
     const char *s;
     vec4_t c;
-    if (!mine || !theirs) return;
+    if (!mine) return;
     Vector4Copy(color, c);
-    if (theirs->accuracy < mine->accuracy) {
+    if (theirs && theirs->accuracy < mine->accuracy) {
         c[0] = c[1] = c[2] = 1.0f; c[3] = 0.8f;
     }
     s = va("%d%%", mine->accuracy);
@@ -2740,6 +2761,12 @@ static void CG_DrawDuelPlayerPickups(rectDef_t *rect, float scale, vec4_t color,
     const char *s;
     int count, i;
     float avgTime, x, y;
+
+#ifdef CGAME_Q3A
+    if (ds->clientNum < 0 || ds->clientNum >= MAX_CLIENTS || !cgs.q3aScoreStats[ds->clientNum].valid) {
+        return;
+    }
+#endif
 
     if (off == 0) {
         icons[0] = cgs.media.pickupRA;
@@ -2786,6 +2813,9 @@ static void CG_DrawDuelPlayerPickups(rectDef_t *rect, float scale, vec4_t color,
 }
 
 static void CG_DrawDuelAvgPickupTime(rectDef_t *rect, float scale, vec4_t color, int textStyle, int align, int ownerDraw) {
+#ifdef CGAME_Q3A
+    return;
+#endif
     int player = CG_DuelPlayerIndex(ownerDraw);
     duelScore_t *ds = &cg.duelScores[player];
     int base = player ? CG_2ND_PLYR_AVG_PICKUP_TIME_RA : CG_1ST_PLYR_AVG_PICKUP_TIME_RA;
