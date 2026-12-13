@@ -1397,6 +1397,9 @@ typedef struct {
 #ifdef CGAME_Q3A
     int q3aPmoveMsec;
     qboolean q3aFreeze;
+    qboolean q3aFrozenClients[MAX_CLIENTS];
+    int q3aDstatusReceivedTime;
+    int q3aDstatusNextRequest;
     qboolean q3aClanArena;
     q3aPhysics_t q3aPhysics;
     qboolean q3aSynchronousClients;
@@ -2240,7 +2243,14 @@ void CG_InitColorWheel(void);
 
 void CG_ExecuteNewServerCommands(int latestSequence);
 #ifdef CGAME_Q3A
+extern vmCvar_t cg_freezeGetDstatus;
 extern vmCvar_t cg_smoothClients;
+void CG_Q3ARequestFreezeStatus(void);
+#endif
+int CG_ScoreboardGameType(void);
+#ifdef CGAME_Q3A
+int CG_Q3AFreezePlayerAlive(int clientNum);
+int CG_Q3AAliveTeamCount(int team);
 #endif
 void CG_FlushDamageReport(void);
 void CG_ParseServerinfo(void);

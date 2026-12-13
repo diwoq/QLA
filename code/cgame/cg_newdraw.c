@@ -1134,6 +1134,11 @@ qboolean CG_OwnerDrawVisible(int flags, int flags2) {
     }
 
     if (flags & CG_SHOW_PLAYERS_REMAINING) {
+#ifdef CGAME_Q3A
+        if (cgs.q3aFreeze || cgs.q3aClanArena) {
+            return qtrue;
+        }
+#endif
         if (cgs.gametype == GT_CA || cgs.gametype == GT_FREEZE || cgs.gametype == GT_AD ||
             cgs.gametype == GT_RR) {
             return qtrue;
@@ -1145,6 +1150,11 @@ qboolean CG_OwnerDrawVisible(int flags, int flags2) {
     }
 
     if (flags & CG_SHOW_CLAN_ARENA) {
+#ifdef CGAME_Q3A
+        if (cgs.q3aClanArena) {
+            return qtrue;
+        }
+#endif
         return (cgs.gametype == GT_CA) ? qtrue : qfalse;
     }
 
@@ -3847,6 +3857,9 @@ static void CG_DrawEndGameResult(rectDef_t *rect, float scale, vec4_t color, int
 }
 
 static void CG_DrawTeamPlayersLeft(int team, rectDef_t *rect, float scale, vec4_t color, int textStyle) {
+#ifdef CGAME_Q3A
+    int left = CG_Q3AAliveTeamCount(team);
+#else
     int left = 0;
 
     if (team == TEAM_RED) {
@@ -3854,6 +3867,7 @@ static void CG_DrawTeamPlayersLeft(int team, rectDef_t *rect, float scale, vec4_
     } else if (team == TEAM_BLUE) {
         left = cgs.teamCountBlue;
     }
+#endif
     if (left >= 0) {
         CG_DrawText(rect->x, rect->y, 0, scale, color, va("%d", left), 0, 0, textStyle);
     }
@@ -3862,6 +3876,11 @@ static void CG_DrawTeamPlayersLeft(int team, rectDef_t *rect, float scale, vec4_
 static void CG_DrawOwnTeamPlayersLeft(int useOwnTeam, rectDef_t *rect, float scale, vec4_t color, int textStyle) {
     int team = cg.snap->ps.persistant[PERS_TEAM];
 
+#ifdef CGAME_Q3A
+    if (cgs.q3aClanArena && team == TEAM_SPECTATOR) {
+        team = atoi(Info_ValueForKey(CG_ConfigString(CS_PLAYERS + cg.clientNum), "rt"));
+    }
+#endif
     if (!useOwnTeam) {
         if (team == TEAM_RED) {
             team = TEAM_BLUE;
@@ -3902,7 +3921,7 @@ void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y
     qboolean drawPlayersLeft = cgs.gametype == GT_CA || cgs.gametype == GT_FREEZE ||
                                cgs.gametype == GT_AD || cgs.gametype == GT_RR;
 #ifdef CGAME_Q3A
-    drawPlayersLeft = drawPlayersLeft || cgs.q3aFreeze;
+    drawPlayersLeft = drawPlayersLeft || cgs.q3aFreeze || cgs.q3aClanArena;
 #endif
 
     if (cg_drawStatus.integer == 0) {

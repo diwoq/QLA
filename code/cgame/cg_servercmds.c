@@ -445,6 +445,18 @@ static void CG_ParseSmScores(void) {
     CG_SetScoreboardSelection();
 }
 
+int CG_ScoreboardGameType(void) {
+#ifdef CGAME_Q3A
+    if (cgs.q3aClanArena) {
+        return GT_CA;
+    }
+    if (cgs.q3aFreeze) {
+        return GT_FREEZE;
+    }
+#endif
+    return cgs.gametype;
+}
+
 static void CG_ParseScores(void) {
     int i, idx;
 #ifdef CGAME_Q3A
@@ -498,6 +510,14 @@ static void CG_ParseScores(void) {
         cgs.clientinfo[sp->client].q3aPowerups = powerups;
 #endif
         sp->team = cgs.clientinfo[sp->client].team;
+#ifdef CGAME_Q3A
+        if (cgs.q3aClanArena && sp->team == TEAM_SPECTATOR) {
+            int team = atoi(Info_ValueForKey(CG_ConfigString(CS_PLAYERS + sp->client), "rt"));
+            if (team == TEAM_RED || team == TEAM_BLUE) {
+                sp->team = team;
+            }
+        }
+#endif
     }
     CG_SetScoreboardSelection();
 }
@@ -536,20 +556,133 @@ static void CG_ParseTeamInfo(void) {
 }
 
 #ifdef CGAME_Q3A
-static void CG_ParseQ3AFreezeScores(void) {
-    const char* mode = cgs.gameState.stringData +
-                       cgs.gameState.stringOffsets[Q3A_CS_OSP_FREEZE];
-    int alive;
+enum {
+    Q3A_CS_UNFREEZE_RED_ALIVE = 19,
+    Q3A_CS_UNFREEZE_BLUE_ALIVE = 29,
+    Q3A_DSTATUS_INTERVAL = 1500,
+    Q3A_DSTATUS_TIMEOUT = 4500
+};
 
-    cgs.q3aFreeze = atoi(mode) != 0;
-    cgs.teamCountRed = -1;
-    cgs.teamCountBlue = -1;
-    if (sscanf(CG_ConfigString(CS_SCORES1), "%d %d", &cgs.scores1, &alive) == 2 && cgs.q3aFreeze) {
-        cgs.teamCountRed = alive;
+static const char* CG_Q3ARawConfigString(int index) {
+    return cgs.gameState.stringData + cgs.gameState.stringOffsets[index];
+}
+
+static void CG_ParseQ3ATeamScores(void) {
+    int oldGameType = CG_ScoreboardGameType();
+    int redAlive = -1, blueAlive = -1;
+    int redScore = atoi(CG_ConfigString(CS_SCORES1));
+    int blueScore = atoi(CG_ConfigString(CS_SCORES2));
+
+    cgs.q3aFreeze = atoi(CG_Q3ARawConfigString(Q3A_CS_OSP_FREEZE)) != 0;
+    if (cgs.q3aFreeze && (redScore != cgs.scores1 || blueScore != cgs.scores2)) {
+        cgs.q3aDstatusReceivedTime = 0;
     }
-    if (sscanf(CG_ConfigString(CS_SCORES2), "%d %d", &cgs.scores2, &alive) == 2 && cgs.q3aFreeze) {
-        cgs.teamCountBlue = alive;
+    if (cgs.q3aFreeze || cgs.q3aClanArena) {
+        sscanf(CG_ConfigString(CS_SCORES1), "%d %d", &redScore, &redAlive);
+        sscanf(CG_ConfigString(CS_SCORES2), "%d %d", &blueScore, &blueAlive);
     }
+    if (cgs.q3aFreeze && cgs.q3aPhysics.q3msk &&
+        !Q_stricmp(Info_ValueForKey(CG_ConfigString(CS_SERVERINFO), "gamename"), "unfreeze")) {
+        sscanf(CG_Q3ARawConfigString(Q3A_CS_UNFREEZE_RED_ALIVE), "%d", &redAlive);
+        sscanf(CG_Q3ARawConfigString(Q3A_CS_UNFREEZE_BLUE_ALIVE), "%d", &blueAlive);
+    }
+    cgs.scores1 = redScore;
+    cgs.scores2 = blueScore;
+    cgs.teamCountRed = redAlive;
+    cgs.teamCountBlue = blueAlive;
+    if (oldGameType != CG_ScoreboardGameType()) {
+        CG_SetEndScoreboardMenu();
+    }
+}
+
+static qboolean CG_Q3ACanQueryFreezeStatus(void) {
+    return cgs.q3aFreeze && cgs.q3aPhysics.q3msk && cg_freezeGetDstatus.integer &&
+           cg.snap && !cg.demoPlayback && !cg.warmup && !cg.intermissionStarted &&
+           cg.snap->ps.pm_type != PM_INTERMISSION;
+}
+
+static qboolean CG_Q3AHasFreezeStatus(void) {
+    return CG_Q3ACanQueryFreezeStatus() && cgs.q3aDstatusReceivedTime > 0 &&
+           cg.time - cgs.q3aDstatusReceivedTime < Q3A_DSTATUS_TIMEOUT;
+}
+
+void CG_Q3ARequestFreezeStatus(void) {
+    if (!CG_Q3ACanQueryFreezeStatus()) {
+        cgs.q3aDstatusReceivedTime = 0;
+        return;
+    }
+    if (cg.time >= cgs.q3aDstatusNextRequest) {
+        cgs.q3aDstatusNextRequest = cg.time + Q3A_DSTATUS_INTERVAL;
+        trap_SendClientCommand("getdstatus");
+    }
+}
+
+static void CG_ParseQ3AFreezeStatus(void) {
+    qboolean frozen[MAX_CLIENTS] = {qfalse};
+    int i, argc = trap_Argc();
+
+    if (!CG_Q3ACanQueryFreezeStatus()) {
+        return;
+    }
+
+    // q3msk sends a list of frozen client numbers, or -1 when everyone is alive.
+    if (argc != 2 || strcmp(CG_Argv(1), "-1")) {
+        for (i = 1; i < argc; ++i) {
+            const char* arg = CG_Argv(i);
+            char* end;
+            long clientNum = strtol(arg, &end, 10);
+
+            if (end == arg || *end || clientNum < 0 || clientNum >= MAX_CLIENTS) {
+                return;
+            }
+            frozen[clientNum] = qtrue;
+        }
+    }
+
+    memcpy(cgs.q3aFrozenClients, frozen, sizeof(frozen));
+    cgs.q3aDstatusReceivedTime = cg.time;
+}
+
+// Returns -1 if the player has no usable Freeze Tag status.
+int CG_Q3AFreezePlayerAlive(int clientNum) {
+    if (!cgs.q3aFreeze || !cg.snap || cg.warmup || cg.intermissionStarted ||
+        cg.snap->ps.pm_type == PM_INTERMISSION || clientNum < 0 || clientNum >= MAX_CLIENTS ||
+        (cgs.clientinfo[clientNum].team != TEAM_RED && cgs.clientinfo[clientNum].team != TEAM_BLUE)) {
+        return -1;
+    }
+    if (CG_Q3AHasFreezeStatus()) {
+        return !cgs.q3aFrozenClients[clientNum];
+    }
+    // Q3A transmits each playerstate stat as a short.
+    if (clientNum >= 16) {
+        return -1;
+    }
+    return !(cg.snap->ps.stats[STAT_CLIENTS_READY] & (1u << clientNum));
+}
+
+int CG_Q3AAliveTeamCount(int team) {
+    int serverCount, count = 0, i;
+
+    if (team != TEAM_RED && team != TEAM_BLUE) {
+        return -1;
+    }
+    serverCount = team == TEAM_RED ? cgs.teamCountRed : cgs.teamCountBlue;
+    if (!cgs.q3aFreeze || (serverCount >= 0 && !CG_Q3AHasFreezeStatus())) {
+        return serverCount;
+    }
+    for (i = 0; i < MAX_CLIENTS; ++i) {
+        int alive;
+
+        if (!cgs.clientinfo[i].infoValid || cgs.clientinfo[i].team != team) {
+            continue;
+        }
+        alive = CG_Q3AFreezePlayerAlive(i);
+        if (alive < 0) {
+            return serverCount;
+        }
+        count += alive;
+    }
+    return count;
 }
 
 static void CG_ParseQ3APhysics(void) {
@@ -938,7 +1071,7 @@ void CG_SetConfigValues(void) {
     }
     cgs.levelStartTime = atoi(CG_ConfigString(CS_LEVEL_START_TIME));
 #ifdef CGAME_Q3A
-    CG_ParseQ3AFreezeScores();
+    CG_ParseQ3ATeamScores();
 #else
     if (cgs.gametype >= GT_TEAM) {
         cgs.teamCountRed = atoi(CG_ConfigString(CS_TEAMCOUNT_RED));
@@ -1022,8 +1155,9 @@ static void CG_ConfigStringModified(void) {
     trap_GetGameState(&cgs.gameState);
 
 #ifdef CGAME_Q3A
-    if (num == Q3A_CS_OSP_FREEZE) {
-        CG_ParseQ3AFreezeScores();
+    if (num == Q3A_CS_OSP_FREEZE || num == Q3A_CS_UNFREEZE_RED_ALIVE ||
+        num == Q3A_CS_UNFREEZE_BLUE_ALIVE) {
+        CG_ParseQ3ATeamScores();
         return;
     }
     if (num == Q3A_CS_OSP_MODE || num == Q3A_CS_MOVEMENT_LOCK || num == Q3A_CS_OSP_PMOVE_FIXED) {
@@ -1049,7 +1183,7 @@ static void CG_ConfigStringModified(void) {
         CG_ParseWarmup();
 #ifdef CGAME_Q3A
     } else if (num == CS_SCORES1 || num == CS_SCORES2) {
-        CG_ParseQ3AFreezeScores();
+        CG_ParseQ3ATeamScores();
 #else
     } else if (num == CS_SCORES1) {
         cgs.scores1 = atoi(str);
@@ -1519,6 +1653,8 @@ void CG_VoiceChatLocal(int clientNum, const char* cmd) {
 
 static void CG_MapRestart(void) {
 #ifdef CGAME_Q3A
+    cgs.q3aDstatusReceivedTime = 0;
+    cgs.q3aDstatusNextRequest = 0;
     memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
 #endif
     if (cg_showmiss.integer) {
@@ -1825,6 +1961,13 @@ static void CG_ServerCommand(void) {
     if (!cmd[0]) {
         return;
     }
+
+#ifdef CGAME_Q3A
+    if (!strcmp(cmd, "dstatus")) {
+        CG_ParseQ3AFreezeStatus();
+        return;
+    }
+#endif
 
     if (!strcmp(cmd, "cs")) {
         CG_ConfigStringModified();

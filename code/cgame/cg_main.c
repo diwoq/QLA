@@ -615,11 +615,13 @@ typedef struct {
 } cvarTable_t;
 
 #ifdef CGAME_Q3A
+vmCvar_t cg_freezeGetDstatus;
 vmCvar_t cg_smoothClients;
 #endif
 
 static cvarTable_t cvarTable[] = {
 #ifdef CGAME_Q3A
+    {&cg_freezeGetDstatus, "cg_freezeGetDstatus", "0", CVAR_ARCHIVE},
     {&cg_smoothClients, "cg_smoothClients", "0", CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
 #endif
     {&cg_autoswitch, "cg_autoswitch", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
@@ -2953,11 +2955,11 @@ static const char* CG_FeederColumnsTdm(score_t* sp, clientInfo_t* info, int colu
             if (sp->score == -9999 || sp->score == -999) return "";
             return va("%d", sp->score);
         case 7:
-            if (cgs.gametype == GT_FREEZE)
+            if (CG_ScoreboardGameType() == GT_FREEZE)
                 return va("%d/%d", sp->frags, sp->deaths);
             return va("%d", sp->net);
         case 8:
-            if (cgs.gametype == GT_FREEZE)
+            if (CG_ScoreboardGameType() == GT_FREEZE)
                 return va("%d", sp->thaws);
             return CG_FormatDamage(sp->damageDone);
         case 9:
@@ -3069,7 +3071,7 @@ static const char* CG_FeederItemTextStats(float feederID, int index, int column,
     const score_t* sp = &cg.scores[scoreIndex];
     const int* st = cg.teamStats[scoreIndex].fields;
 
-    if (!info || !info->infoValid || info->team == TEAM_SPECTATOR) {
+    if (!info || !info->infoValid || sp->team == TEAM_SPECTATOR) {
         return "";
     }
 
@@ -3213,11 +3215,34 @@ static const char* CG_FeederItemText(float feederID, int index, int column, qhan
             qhandle_t powerup;
 
             if (cg.warmup || cg.snap->ps.pm_type == PM_INTERMISSION) {
-                *handle = (cg.snap->ps.stats[STAT_CLIENTS_READY] & (1 << sp->client))
+                *handle = (sp->client >= 0 && sp->client < 16 &&
+                           (cg.snap->ps.stats[STAT_CLIENTS_READY] & (1u << sp->client)))
                     ? trap_R_RegisterShader("ui/assets/score/arrowg")
                     : trap_R_RegisterShader("ui/assets/score/arrowr");
                 return "";
             }
+#ifdef CGAME_Q3A
+            if (cgs.q3aFreeze && (team == TEAM_RED || team == TEAM_BLUE)) {
+                int alive = CG_Q3AFreezePlayerAlive(sp->client);
+
+                if (alive == 0) {
+                    *handle = cgs.media.frozenShader;
+                    return "";
+                }
+                if (alive == 1) {
+                    *handle = trap_R_RegisterShader(team == TEAM_RED ? "ui/assets/score/ca_arrow_red"
+                                                                     : "ui/assets/score/ca_arrow_blue");
+                    return "";
+                }
+            }
+#endif
+#ifdef CGAME_Q3A
+            if (cgs.q3aClanArena && (team == TEAM_RED || team == TEAM_BLUE) && info->team == team) {
+                *handle = trap_R_RegisterShader(team == TEAM_RED ? "ui/assets/score/ca_arrow_red"
+                                                                 : "ui/assets/score/ca_arrow_blue");
+                return "";
+            }
+#endif
             powerup = CG_ScorePowerupIcon(sp->client);
             if (powerup) {
                 *handle = powerup;
@@ -3235,7 +3260,7 @@ static const char* CG_FeederItemText(float feederID, int index, int column, qhan
             return "";
         case 5:
             if (team != -1) {
-                switch (cgs.gametype) {
+                switch (CG_ScoreboardGameType()) {
                     case GT_TEAM:
                     case GT_FREEZE:
                         return CG_ClubName(info, 100, 92);
@@ -3255,7 +3280,7 @@ static const char* CG_FeederItemText(float feederID, int index, int column, qhan
     }
 
     if (team != -1) {
-        switch (cgs.gametype) {
+        switch (CG_ScoreboardGameType()) {
             case GT_TEAM:
             case GT_FREEZE:
                 return CG_FeederColumnsTdm(sp, info, column, handle);

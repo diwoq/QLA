@@ -3067,7 +3067,7 @@ static void CG_DrawTeamVote(void) {
 }
 
 void CG_SetEndScoreboardMenu(void) {
-	switch (cgs.gametype) {
+	switch (CG_ScoreboardGameType()) {
 	case GT_FFA:        menuScoreboard = Menus_FindByName("score_menu_ffa");         menuEndScoreboard = Menus_FindByName("endscore_menu_ffa"); break;
 	case GT_DUEL:       menuScoreboard = Menus_FindByName("score_menu_duel");        menuEndScoreboard = Menus_FindByName("endscore_menu_duel"); break;
 	case GT_RACE:       menuScoreboard = Menus_FindByName("score_menu_race");        menuEndScoreboard = Menus_FindByName("endscore_menu_race"); break;

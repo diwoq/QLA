@@ -1151,6 +1151,10 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
         return;
     }
 
+#ifdef CGAME_Q3A
+    CG_Q3ARequestFreezeStatus();
+#endif
+
     if (cg.showScores && !cg.demoPlayback && cg.scoresRequestTime + 2000 < cg.time) {
         cg.scoresRequestTime = cg.time;
         trap_SendClientCommand("score");

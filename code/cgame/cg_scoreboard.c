@@ -177,7 +177,18 @@ static void CG_DrawClientScore(int y, score_t* score, float* color, float fade, 
 
     CG_DrawBigString(SB_SCORELINE_X + (SB_RATING_WIDTH / 2), y, string, fade);
 
-    if (cg.snap->ps.stats[STAT_CLIENTS_READY] & (1 << score->client)) {
+#ifdef CGAME_Q3A
+    if (cgs.q3aFreeze && !cg.warmup && cg.snap->ps.pm_type != PM_INTERMISSION) {
+        int alive = CG_Q3AFreezePlayerAlive(score->client);
+
+        if (alive >= 0) {
+            CG_DrawBigStringColor(iconx, y, alive ? "ALIVE" : "FROZEN", color);
+        }
+        return;
+    }
+#endif
+    if (score->client >= 0 && score->client < 16 &&
+        (cg.snap->ps.stats[STAT_CLIENTS_READY] & (1u << score->client))) {
         CG_DrawBigStringColor(iconx, y, "READY", color);
     }
 }
