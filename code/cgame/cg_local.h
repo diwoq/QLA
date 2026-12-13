@@ -1581,6 +1581,9 @@ extern vmCvar_t cg_crosshairX;
 extern vmCvar_t cg_crosshairY;
 extern vmCvar_t cg_crosshairSize;
 extern vmCvar_t cg_crosshairHealth;
+extern vmCvar_t cg_healthColorLevels;
+extern vmCvar_t cg_healthLow;
+extern vmCvar_t cg_healthMid;
 extern vmCvar_t cg_crosshairColor;
 extern vmCvar_t cg_crosshairBrightness;
 extern vmCvar_t cg_crosshairPulse;
@@ -1818,6 +1821,7 @@ extern vmCvar_t s_playSoundVolume;
 
 extern vmCvar_t cg_chatbeep;
 extern vmCvar_t cg_teamChatBeep;
+extern vmCvar_t cg_voteBeep;
 extern vmCvar_t cg_deadBodyColor;
 extern vmCvar_t cg_deadBodyDarken;
 extern vmCvar_t g_training;

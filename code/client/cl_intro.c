@@ -735,12 +735,13 @@ qboolean CL_IntroHold(const char* command) {
     if (!cls.rendererStarted) {
         return qfalse;
     }
-    Q_strncpyz(intro.held, command, sizeof(intro.held));
-    Intro_Start();
+    if (intro.state == INTRO_IDLE) {
+        intro.state = INTRO_DONE;
+    }
     if (intro.state != INTRO_RUNNING) {
-        intro.held[0] = '\0';
         return qfalse;
     }
+    Q_strncpyz(intro.held, command, sizeof(intro.held));
     return qtrue;
 }
 

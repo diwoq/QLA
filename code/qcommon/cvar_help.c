@@ -111,6 +111,10 @@ static const cvarHelp_t cvarHelp[] = {
                           "25 is white and 26 grey"},
     {"cg_crosshairBrightness", "crosshair brightness"},
     {"cg_crosshairHealth", "tints the crosshair by your health"},
+    {"cg_healthColorLevels", "colours your health and armour, and the teammate markers, by the damage it would take to kill: "
+                             "red, yellow or white"},
+    {"cg_healthLow", "red at or below this much lethal damage, with " HC("cg_healthColorLevels")},
+    {"cg_healthMid", "white at or above this much lethal damage, with " HC("cg_healthColorLevels") "; yellow in between"},
     {"cg_crosshairPulse", "the crosshair pulses when you pick up an item"},
     {"cg_crosshairHitStyle", "what the crosshair does for " HC("cg_crosshairHitTime") " milliseconds after you hit someone\n"
                              HV("0") "Nothing\n"
@@ -324,6 +328,7 @@ static const cvarHelp_t cvarHelp[] = {
 
     {"cg_chatbeep", "beeps on chat messages"},
     {"cg_teamChatBeep", "beeps on team chat messages"},
+    {"cg_voteBeep", "beeps when a vote is called and when someone votes"},
     {"cg_teamChatsOnly", "shows only team chat"},
     {"cg_teamChatTime", "milliseconds chat lines stay on the screen"},
     {"cg_teamChatHeight", "lines of chat kept on the screen"},
