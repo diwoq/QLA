@@ -114,5 +114,10 @@ void PM_AddEvent(int newEvent);
 qboolean PM_SlideMove(qboolean gravity);
 void PM_StepSlideMove(qboolean gravity);
 
+#ifdef CGAME_Q3A
+qboolean PM_Q3APromode(void);
+void PM_AirControl(vec3_t wishdir, float wishspeed);
+#else
 qboolean PM_WouldJump(void);
 void PM_DoJump(void);
+#endif

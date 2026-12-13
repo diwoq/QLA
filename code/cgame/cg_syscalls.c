@@ -20,6 +20,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "cg_local.h"
+#if defined(CGAME_Q3A) && (defined(_M_X64) || defined(__x86_64__))
+#include <xmmintrin.h>
+#endif
 
 static intptr_t(QDECL* syscall)(intptr_t arg, ...) = (intptr_t(QDECL*)(intptr_t, ...)) - 1;
 
@@ -470,7 +473,15 @@ int trap_RealTime(qtime_t* qtime) {
 }
 
 void trap_SnapVector(float* v) {
+#if defined(CGAME_Q3A) && (defined(_M_X64) || defined(__x86_64__))
+    // Quake3e Sys_SnapVector forces nearest-even independently of the caller.
+    unsigned int saved = _mm_getcsr();
+    _mm_setcsr(saved & ~_MM_ROUND_MASK);
     syscall(CG_SNAPVECTOR, v);
+    _mm_setcsr(saved);
+#else
+    syscall(CG_SNAPVECTOR, v);
+#endif
 }
 
 int trap_CIN_PlayCinematic(const char* arg0, int xpos, int ypos, int width, int height, int bits) {

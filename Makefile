@@ -2095,7 +2095,11 @@ Q3CGOBJ_ = \
   $(B)/$(BASEGAME)/qcommon/q_shared.o
 
 Q3CGOBJ = $(Q3CGOBJ_) $(B)/$(BASEGAME)/cgame/cg_syscalls.o
-Q3ACGOBJ = $(patsubst $(B)/$(BASEGAME)/cgame/%,$(B)/$(BASEGAME)/cgame_q3a/%,$(Q3CGOBJ))
+Q3ACGDIR = $(B)/$(BASEGAME)/cgame_q3a
+Q3ACGOBJ = $(patsubst $(B)/$(BASEGAME)/cgame/%,$(Q3ACGDIR)/%,\
+  $(filter-out %/bg_pmove.o %/bg_slidemove.o %/cg_predict.o %/q_math.o,$(Q3CGOBJ))) \
+  $(Q3ACGDIR)/bg_pmove_q3a.o $(Q3ACGDIR)/bg_slidemove_q3a.o \
+  $(Q3ACGDIR)/bg_promode_q3a.o $(Q3ACGDIR)/cg_predict_q3a.o $(Q3ACGDIR)/q_math.o
 
 $(B)/$(BASEGAME)/cgame$(SHLIBNAME): $(Q3CGOBJ)
 	$(echo_cmd) "LD $@"
@@ -2340,6 +2344,9 @@ $(B)/$(BASEGAME)/cgame/bg_%.o: $(GDIR)/bg_%.c
 
 $(B)/$(BASEGAME)/cgame/%.o: $(CGDIR)/%.c
 	$(DO_CGAME_CC)
+
+$(Q3ACGDIR)/q_math.o: $(CMDIR)/q_math.c
+	$(call DO_CGAME_CC,-DCGAME_Q3A)
 
 $(B)/$(BASEGAME)/cgame_q3a/bg_%.o: $(GDIR)/bg_%.c
 	$(call DO_CGAME_CC,-DCGAME_Q3A)

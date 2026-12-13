@@ -279,6 +279,12 @@ typedef struct {
     qboolean movementLock;
     qboolean floatVelocity;
 } q3aPhysics_t;
+
+// .Admin identifies server features. Only a nonempty CS 912 (including
+// "0") switches q3msk movement away from the rules advertised in CS 806.
+static ID_INLINE qboolean BG_Q3MSKMovement(const q3aPhysics_t* physics) {
+    return physics->q3msk && physics->movementLock;
+}
 #endif
 
 typedef struct {
