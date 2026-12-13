@@ -46,6 +46,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <sys/stat.h>
 #include <time.h>
 #include <float.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <dbghelp.h>
+#include <tlhelp32.h>
 
 #ifndef KEY_WOW64_32KEY
 #define KEY_WOW64_32KEY 0x0200
@@ -1210,6 +1214,8 @@ void Sys_GLimpInit(void) {
 void Sys_PlatformInit(void) {
     TIMECAPS ptc;
 
+    Sys_CrashInit();
+
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
 
     Sys_SetFloatEnv();
@@ -1417,4 +1423,429 @@ qboolean Sys_LauncherJoin(char* out, int size) {
     text[got] = '\0';
     Q_strncpyz(out, text, size);
     return qtrue;
+}
+
+typedef BOOL(WINAPI* crashDump_t)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
+                                  PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
+typedef BOOL(WINAPI* crashWalk_t)(DWORD, HANDLE, HANDLE, LPSTACKFRAME64, PVOID, PREAD_PROCESS_MEMORY_ROUTINE64,
+                                  PFUNCTION_TABLE_ACCESS_ROUTINE64, PGET_MODULE_BASE_ROUTINE64,
+                                  PTRANSLATE_ADDRESS_ROUTINE64);
+typedef BOOL(WINAPI* crashSymInit_t)(HANDLE, PCSTR, BOOL);
+typedef DWORD(WINAPI* crashSymOptions_t)(DWORD);
+typedef BOOL(WINAPI* crashSymFromAddr_t)(HANDLE, DWORD64, PDWORD64, PSYMBOL_INFO);
+typedef BOOL(WINAPI* crashSymLine_t)(HANDLE, DWORD64, PDWORD, PIMAGEHLP_LINE64);
+typedef BOOL(WINAPI* crashSymCleanup_t)(HANDLE);
+
+typedef struct {
+    EXCEPTION_POINTERS* info;
+    DWORD thread;
+} crashJob_t;
+
+static volatile LONG crashBusy;
+static DWORD crashMainThread;
+static char crashText[65536];
+static int crashLen;
+
+static void Crash_Add(const char* fmt, ...) {
+    va_list argptr;
+    int n;
+
+    if (crashLen >= (int)sizeof(crashText) - 1) {
+        return;
+    }
+    va_start(argptr, fmt);
+    n = Q_vsnprintf(crashText + crashLen, sizeof(crashText) - crashLen, fmt, argptr);
+    va_end(argptr);
+    if (n > 0) {
+        crashLen += n;
+        if (crashLen > (int)sizeof(crashText) - 1) {
+            crashLen = (int)sizeof(crashText) - 1;
+        }
+    }
+}
+
+static const char* Crash_Module(DWORD64 address, DWORD64* base) {
+    static char name[MAX_PATH];
+    HMODULE module = NULL;
+    char* slash;
+
+    *base = 0;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCSTR)(DWORD_PTR)address, &module) ||
+        !module || !GetModuleFileNameA(module, name, sizeof(name))) {
+        return "?";
+    }
+    *base = (DWORD64)(DWORD_PTR)module;
+    slash = strrchr(name, '\\');
+    return slash ? slash + 1 : name;
+}
+
+static const char* Crash_CodeName(DWORD code) {
+    switch (code) {
+    case EXCEPTION_ACCESS_VIOLATION:
+        return "access violation";
+    case EXCEPTION_STACK_OVERFLOW:
+        return "stack overflow";
+    case EXCEPTION_INT_DIVIDE_BY_ZERO:
+        return "integer divide by zero";
+    case EXCEPTION_ILLEGAL_INSTRUCTION:
+        return "illegal instruction";
+    case EXCEPTION_PRIV_INSTRUCTION:
+        return "privileged instruction";
+    case EXCEPTION_IN_PAGE_ERROR:
+        return "in page error";
+    case EXCEPTION_BREAKPOINT:
+        return "breakpoint";
+    case EXCEPTION_DATATYPE_MISALIGNMENT:
+        return "misaligned data";
+    case EXCEPTION_FLT_DIVIDE_BY_ZERO:
+        return "float divide by zero";
+    case EXCEPTION_FLT_INVALID_OPERATION:
+        return "float invalid operation";
+    case 0xC0000374:
+        return "heap corruption";
+    case 0xC0000409:
+        return "stack buffer overrun";
+    case 0xC000000D:
+        return "invalid parameter";
+    case 0xE06D7363:
+        return "C++ exception";
+    case 0x40000015:
+        return "abort";
+    case 0xE0000001:
+        return "pure virtual call";
+    default:
+        return "unknown";
+    }
+}
+
+static HANDLE Crash_Open(const char* name) {
+    char path[MAX_OSPATH];
+    WCHAR wide[MAX_OSPATH];
+    HANDLE file = INVALID_HANDLE_VALUE;
+    int game;
+
+    for (game = 1; game >= 0 && file == INVALID_HANDLE_VALUE; game--) {
+        if (Sys_CrashPath(path, sizeof(path), name, game ? qtrue : qfalse) &&
+            MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, (int)ARRAY_LEN(wide))) {
+            file = CreateFileW(wide, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        }
+    }
+    return file;
+}
+
+static void Crash_Save(void) {
+    HANDLE file = Crash_Open("crash.txt");
+    DWORD written;
+
+    if (file != INVALID_HANDLE_VALUE) {
+        WriteFile(file, crashText, (DWORD)crashLen, &written, NULL);
+        CloseHandle(file);
+    }
+}
+
+static void Crash_Registers(const CONTEXT* c) {
+#if defined(_M_X64) || defined(__x86_64__)
+    Crash_Add("\nRegisters:\n  rip=%016llx rsp=%016llx rbp=%016llx\n", (unsigned long long)c->Rip,
+              (unsigned long long)c->Rsp, (unsigned long long)c->Rbp);
+    Crash_Add("  rax=%016llx rbx=%016llx rcx=%016llx rdx=%016llx\n", (unsigned long long)c->Rax,
+              (unsigned long long)c->Rbx, (unsigned long long)c->Rcx, (unsigned long long)c->Rdx);
+    Crash_Add("  rsi=%016llx rdi=%016llx r8=%016llx r9=%016llx\n", (unsigned long long)c->Rsi,
+              (unsigned long long)c->Rdi, (unsigned long long)c->R8, (unsigned long long)c->R9);
+#elif defined(_M_ARM64) || defined(__aarch64__)
+    Crash_Add("\nRegisters:\n  pc=%016llx sp=%016llx fp=%016llx lr=%016llx\n", (unsigned long long)c->Pc,
+              (unsigned long long)c->Sp, (unsigned long long)c->Fp, (unsigned long long)c->Lr);
+#elif defined(_M_IX86) || defined(__i386__)
+    Crash_Add("\nRegisters:\n  eip=%08lx esp=%08lx ebp=%08lx\n", c->Eip, c->Esp, c->Ebp);
+    Crash_Add("  eax=%08lx ebx=%08lx ecx=%08lx edx=%08lx esi=%08lx edi=%08lx\n", c->Eax, c->Ebx, c->Ecx, c->Edx,
+              c->Esi, c->Edi);
+#endif
+}
+
+static void Crash_Write(EXCEPTION_POINTERS* info, DWORD thread) {
+    HANDLE process = GetCurrentProcess();
+    EXCEPTION_RECORD* record = info->ExceptionRecord;
+    DWORD64 at = (DWORD64)(DWORD_PTR)record->ExceptionAddress, base;
+    HMODULE help = LoadLibraryExA("dbghelp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    crashDump_t dump = NULL;
+    crashWalk_t walk = NULL;
+    crashSymInit_t symInit = NULL;
+    crashSymOptions_t symOptions = NULL;
+    crashSymFromAddr_t symFromAddr = NULL;
+    crashSymLine_t symLine = NULL;
+    crashSymCleanup_t symCleanup = NULL;
+    PFUNCTION_TABLE_ACCESS_ROUTINE64 tableAccess = NULL;
+    PGET_MODULE_BASE_ROUTINE64 moduleBase = NULL;
+    BOOL symbols = FALSE;
+    STACKFRAME64 frame;
+    CONTEXT context;
+    DWORD machine;
+    HANDLE file, snap;
+    const char* module;
+    int i;
+
+    crashLen = Sys_CrashHeader(crashText, sizeof(crashText));
+    Crash_Add("Exception: 0x%08lX %s", (unsigned long)record->ExceptionCode, Crash_CodeName(record->ExceptionCode));
+    if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {
+        Crash_Add(" %s 0x%llx",
+                  record->ExceptionInformation[0] == 0 ? "reading" : record->ExceptionInformation[0] == 8 ? "executing" : "writing",
+                  (unsigned long long)record->ExceptionInformation[1]);
+    }
+    module = Crash_Module(at, &base);
+    Crash_Add("\nAddress: %s+0x%llx\nThread: %lu%s\n", module, (unsigned long long)(at - base), (unsigned long)thread,
+              thread == crashMainThread ? " (main)" : "");
+    Crash_Save();
+
+    if (help) {
+        dump = (crashDump_t)(void*)GetProcAddress(help, "MiniDumpWriteDump");
+        walk = (crashWalk_t)(void*)GetProcAddress(help, "StackWalk64");
+        symInit = (crashSymInit_t)(void*)GetProcAddress(help, "SymInitialize");
+        symOptions = (crashSymOptions_t)(void*)GetProcAddress(help, "SymSetOptions");
+        symFromAddr = (crashSymFromAddr_t)(void*)GetProcAddress(help, "SymFromAddr");
+        symLine = (crashSymLine_t)(void*)GetProcAddress(help, "SymGetLineFromAddr64");
+        symCleanup = (crashSymCleanup_t)(void*)GetProcAddress(help, "SymCleanup");
+        tableAccess = (PFUNCTION_TABLE_ACCESS_ROUTINE64)(void*)GetProcAddress(help, "SymFunctionTableAccess64");
+        moduleBase = (PGET_MODULE_BASE_ROUTINE64)(void*)GetProcAddress(help, "SymGetModuleBase64");
+    }
+
+    if (dump) {
+        file = Crash_Open("crash.dmp");
+        if (file != INVALID_HANDLE_VALUE) {
+            MINIDUMP_EXCEPTION_INFORMATION exception;
+
+            exception.ThreadId = thread;
+            exception.ExceptionPointers = info;
+            exception.ClientPointers = FALSE;
+            dump(process, GetCurrentProcessId(), file, (MINIDUMP_TYPE)(MiniDumpNormal | MiniDumpWithThreadInfo), &exception,
+                 NULL, NULL);
+            CloseHandle(file);
+        }
+    }
+
+    Crash_Registers(info->ContextRecord);
+
+    if (symOptions) {
+        symOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_NO_PROMPTS |
+                   SYMOPT_LOAD_LINES);
+    }
+    if (symInit) {
+        symbols = symInit(process, Sys_BinaryPath(), TRUE);
+    }
+
+    Crash_Add("\nStack:\n");
+    context = *info->ContextRecord;
+    Com_Memset(&frame, 0, sizeof(frame));
+#if defined(_M_X64) || defined(__x86_64__)
+    machine = IMAGE_FILE_MACHINE_AMD64;
+    frame.AddrPC.Offset = context.Rip;
+    frame.AddrFrame.Offset = context.Rbp;
+    frame.AddrStack.Offset = context.Rsp;
+#elif defined(_M_ARM64) || defined(__aarch64__)
+    machine = IMAGE_FILE_MACHINE_ARM64;
+    frame.AddrPC.Offset = context.Pc;
+    frame.AddrFrame.Offset = context.Fp;
+    frame.AddrStack.Offset = context.Sp;
+#else
+    machine = IMAGE_FILE_MACHINE_I386;
+    frame.AddrPC.Offset = context.Eip;
+    frame.AddrFrame.Offset = context.Ebp;
+    frame.AddrStack.Offset = context.Esp;
+#endif
+    frame.AddrPC.Mode = AddrModeFlat;
+    frame.AddrFrame.Mode = AddrModeFlat;
+    frame.AddrStack.Mode = AddrModeFlat;
+    for (i = 0; i < 48; i++) {
+        DWORD64 pc, look;
+
+        if (walk && symbols) {
+            if (!walk(machine, process, GetCurrentThread(), &frame, &context, NULL, tableAccess, moduleBase, NULL)) {
+                break;
+            }
+            pc = frame.AddrPC.Offset;
+        } else {
+            if (i) {
+                break;
+            }
+            pc = at;
+        }
+        if (!pc) {
+            break;
+        }
+        look = i ? pc - 1 : pc;
+        module = Crash_Module(pc, &base);
+        Crash_Add("  %s+0x%llx", module, (unsigned long long)(pc - base));
+        if (symbols && symFromAddr) {
+            union {
+                SYMBOL_INFO info;
+                char space[sizeof(SYMBOL_INFO) + 256];
+            } symbol;
+            DWORD64 offset = 0;
+
+            Com_Memset(&symbol, 0, sizeof(symbol));
+            symbol.info.SizeOfStruct = sizeof(SYMBOL_INFO);
+            symbol.info.MaxNameLen = 255;
+            if (symFromAddr(process, look, &offset, &symbol.info) &&
+                (!(symbol.info.Flags & SYMFLAG_EXPORT) || offset < 0x1000)) {
+                IMAGEHLP_LINE64 line;
+                DWORD column = 0;
+
+                Crash_Add("  %s+0x%llx", symbol.info.Name, (unsigned long long)offset);
+                Com_Memset(&line, 0, sizeof(line));
+                line.SizeOfStruct = sizeof(line);
+                if (symLine && symLine(process, look, &column, &line) && line.FileName) {
+                    const char* name = strrchr(line.FileName, '\\');
+
+                    Crash_Add(" (%s:%lu)", name ? name + 1 : line.FileName, (unsigned long)line.LineNumber);
+                }
+            }
+        }
+        Crash_Add("\n");
+    }
+    if (symbols && symCleanup) {
+        symCleanup(process);
+    }
+
+    Crash_Add("\nModules:\n");
+    snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        MODULEENTRY32 entry;
+
+        entry.dwSize = sizeof(entry);
+        if (Module32First(snap, &entry)) {
+            do {
+                Crash_Add("  %016llx %7lu KB  %s\n", (unsigned long long)(DWORD_PTR)entry.modBaseAddr,
+                          (unsigned long)(entry.modBaseSize / 1024), entry.szModule);
+            } while (Module32Next(snap, &entry));
+        }
+        CloseHandle(snap);
+    }
+
+    Crash_Add("\nLast console lines:\n");
+    crashLen += Sys_CrashTail(crashText + crashLen, (int)sizeof(crashText) - crashLen);
+    Crash_Save();
+    if (help) {
+        FreeLibrary(help);
+    }
+}
+
+static DWORD WINAPI Crash_Thread(LPVOID argument) {
+    crashJob_t* job = (crashJob_t*)argument;
+
+    Crash_Write(job->info, job->thread);
+    return 0;
+}
+
+static void Crash_Report(EXCEPTION_POINTERS* info) {
+    crashJob_t job;
+    HANDLE thread;
+
+    if (InterlockedExchange(&crashBusy, 1)) {
+        return;
+    }
+    job.info = info;
+    job.thread = GetCurrentThreadId();
+    thread = CreateThread(NULL, 1024 * 1024, Crash_Thread, &job, 0, NULL);
+    if (thread) {
+        WaitForSingleObject(thread, 30000);
+        CloseHandle(thread);
+    } else {
+        Crash_Write(info, job.thread);
+    }
+}
+
+static void Crash_Here(DWORD code) {
+    EXCEPTION_RECORD record;
+    EXCEPTION_POINTERS info;
+    CONTEXT context;
+
+    Com_Memset(&record, 0, sizeof(record));
+    Com_Memset(&context, 0, sizeof(context));
+    RtlCaptureContext(&context);
+    record.ExceptionCode = code;
+#if defined(_M_X64) || defined(__x86_64__)
+    record.ExceptionAddress = (PVOID)(DWORD_PTR)context.Rip;
+#elif defined(_M_ARM64) || defined(__aarch64__)
+    record.ExceptionAddress = (PVOID)(DWORD_PTR)context.Pc;
+#else
+    record.ExceptionAddress = (PVOID)(DWORD_PTR)context.Eip;
+#endif
+    info.ExceptionRecord = &record;
+    info.ContextRecord = &context;
+    Crash_Report(&info);
+}
+
+static void Crash_Again(EXCEPTION_POINTERS* info) {
+    static char line[256];
+    DWORD64 at = (DWORD64)(DWORD_PTR)info->ExceptionRecord->ExceptionAddress, base;
+    const char* module = Crash_Module(at, &base);
+    HANDLE file;
+    char path[MAX_OSPATH];
+    WCHAR wide[MAX_OSPATH];
+    DWORD written;
+    int len;
+
+    if (!Sys_CrashPath(path, sizeof(path), "crash.txt", qtrue) ||
+        !MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, (int)ARRAY_LEN(wide))) {
+        return;
+    }
+    file = CreateFileW(wide, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    len = Sys_CrashAppend(line, sizeof(line), 0, "\nLater exception: 0x%08lX %s at %s+0x%llx, thread %lu\n",
+                          (unsigned long)info->ExceptionRecord->ExceptionCode,
+                          Crash_CodeName(info->ExceptionRecord->ExceptionCode), module, (unsigned long long)(at - base),
+                          (unsigned long)GetCurrentThreadId());
+    WriteFile(file, line, (DWORD)len, &written, NULL);
+    CloseHandle(file);
+}
+
+static LONG WINAPI Crash_Filter(EXCEPTION_POINTERS* info) {
+    if (crashBusy) {
+        Crash_Again(info);
+    } else {
+        Crash_Report(info);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+#ifdef _MSC_VER
+static void __cdecl Crash_InvalidParameter(const wchar_t* expression, const wchar_t* function, const wchar_t* file,
+                                           unsigned int line, uintptr_t reserved) {
+    Crash_Here(0xC000000D);
+    TerminateProcess(GetCurrentProcess(), 0xC000000D);
+}
+
+static void __cdecl Crash_PureCall(void) {
+    Crash_Here(0xE0000001);
+    TerminateProcess(GetCurrentProcess(), 0xE0000001);
+}
+#endif
+
+void Sys_CrashInit(void) {
+    if (!crashMainThread) {
+        crashMainThread = GetCurrentThreadId();
+    }
+    SetUnhandledExceptionFilter(Crash_Filter);
+#ifdef _MSC_VER
+    _set_invalid_parameter_handler(Crash_InvalidParameter);
+    _set_purecall_handler(Crash_PureCall);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG);
+#endif
+    signal(SIGABRT, Sys_SigHandler);
+}
+
+void Sys_CrashSignal(int sig) {
+    EXCEPTION_POINTERS* info = NULL;
+
+#ifdef _MSC_VER
+    if (sig == SIGSEGV || sig == SIGILL || sig == SIGFPE) {
+        info = (EXCEPTION_POINTERS*)_pxcptinfoptrs;
+    }
+#endif
+    if (info && info->ExceptionRecord && info->ContextRecord) {
+        Crash_Report(info);
+    } else {
+        Crash_Here(sig == SIGABRT ? 0x40000015 : 0xE0000000u | (DWORD)sig);
+    }
 }

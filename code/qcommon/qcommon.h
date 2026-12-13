@@ -846,6 +846,7 @@ void Sys_ReturnToLauncher(void);
 qboolean Sys_LauncherJoin(char* out, int size);
 
 void Sys_Print(const char* msg);
+void Sys_CrashInit(void);
 
 int Sys_Milliseconds(void);
 int64_t Sys_Microseconds(void);

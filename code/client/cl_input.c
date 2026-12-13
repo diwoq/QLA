@@ -814,7 +814,8 @@ void CL_CreateNewCommands(void) {
     cl_cmdCredit = credit;
     if (clc.state == CA_ACTIVE && cl.cmdNumber > 0) {
         int last = cl.cmds[cl.cmdNumber & CMD_MASK].serverTime;
-        qboolean fixed = (qboolean)(com_maxfps->integer < 30 || com_maxfps->integer > 250);
+        int maxfps = com_maxfps->integer;
+        qboolean fixed = (maxfps <= 0 || maxfps > 250) ? (qboolean)!cl_cmdPerFrame->integer : (qboolean)(maxfps < 30);
 
         if (cmd.serverTime >= last &&
             (cmd.serverTime == last || (fixed && (cmd.serverTime - last < CL_CMD_MSEC || credit < CL_CMD_MSEC_MIN)))) {

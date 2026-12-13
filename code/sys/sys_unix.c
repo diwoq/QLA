@@ -40,6 +40,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <sys/wait.h>
 #include <time.h>
 #include <spawn.h>
+#if defined(__GLIBC__) || defined(__APPLE__)
+#include <execinfo.h>
+#define CRASH_BACKTRACE
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -1330,4 +1334,69 @@ qboolean Sys_LauncherJoin(char* out, int size) {
     text[got] = '\0';
     Q_strncpyz(out, text, size);
     return qtrue;
+}
+
+void Sys_CrashInit(void) {
+}
+
+static void Crash_WriteAll(int fd, const char* text, int length) {
+    while (length > 0) {
+        ssize_t written = write(fd, text, (size_t)length);
+
+        if (written <= 0) {
+            return;
+        }
+        text += written;
+        length -= (int)written;
+    }
+}
+
+static const char* Crash_SignalName(int sig) {
+    switch (sig) {
+    case SIGSEGV:
+        return "segmentation fault";
+    case SIGBUS:
+        return "bus error";
+    case SIGILL:
+        return "illegal instruction";
+    case SIGFPE:
+        return "floating point exception";
+    case SIGABRT:
+        return "abort";
+    case SIGTRAP:
+        return "trap";
+    default:
+        return "unknown";
+    }
+}
+
+void Sys_CrashSignal(int sig) {
+    static char text[16384];
+    char path[MAX_OSPATH];
+    int fd = -1, len;
+#ifdef CRASH_BACKTRACE
+    void* frames[64];
+    int count;
+#endif
+
+    if (Sys_CrashPath(path, sizeof(path), "crash.txt", qtrue)) {
+        fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    }
+    if (fd < 0 && Sys_CrashPath(path, sizeof(path), "crash.txt", qfalse)) {
+        fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    }
+    if (fd < 0) {
+        return;
+    }
+    len = Sys_CrashHeader(text, sizeof(text));
+    len = Sys_CrashAppend(text, sizeof(text), len, "Signal: %d %s\n\nStack:\n", sig, Crash_SignalName(sig));
+    Crash_WriteAll(fd, text, len);
+#ifdef CRASH_BACKTRACE
+    count = backtrace(frames, (int)ARRAY_LEN(frames));
+    backtrace_symbols_fd(frames, count, fd);
+#endif
+    len = Sys_CrashAppend(text, sizeof(text), 0, "\nLast console lines:\n");
+    len += Sys_CrashTail(text + len, (int)sizeof(text) - len);
+    Crash_WriteAll(fd, text, len);
+    close(fd);
 }

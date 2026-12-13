@@ -1121,7 +1121,9 @@ static void CG_PlayerAnimation(centity_t* cent, int* legsOld, int* legs, float* 
         return;
     }
 
-    if (cent->currentState.powerups & (1 << PW_HASTE)) {
+    if (cent->currentState.powerups & (1 << PW_FREEZE)) {
+        speedScale = 0;
+    } else if (cent->currentState.powerups & (1 << PW_HASTE)) {
         speedScale = 1.5;
     } else {
         speedScale = 1;

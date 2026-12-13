@@ -163,6 +163,10 @@ jobs:
         test -f "$app/Contents/Resources/baseq3/pak01.pk3"
         codesign --force --deep --sign - "$app"
         codesign --verify --deep --strict "$app"
+        while IFS= read -r -d '' lib; do
+          codesign --verify --strict --verbose=2 "$lib"
+        done < <(find "$app" -type f -name "*.dylib" -print0)
+        IOQUAKELIVE_LAUNCHER=1 "$app/Contents/MacOS/ioquakelive" --version
         ditto -c -k --keepParent "$app" "QLA-macos-$BIN_ARCH.zip"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
@@ -254,6 +258,19 @@ jobs:
         Copy-Item "$env:BUILD_DIR/quake_la.exe", "$env:BUILD_DIR/quake_la-vulkan.exe", "$env:BUILD_DIR/*.dll", COPYING.txt staging/
         Copy-Item $pak, "$env:BUILD_DIR/baseq3/pak01.pk3" staging/baseq3/
         Compress-Archive -Path staging/* -DestinationPath "QLA-windows-$env:BIN_ARCH.zip"
+    - name: Collect Windows linker maps
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force -Path maps | Out-Null
+        Get-ChildItem build/Release/${{ matrix.dir }} -Recurse -File -Filter *.map | ForEach-Object {
+          Copy-Item $_.FullName ("maps/" + $_.Directory.Name + "-" + $_.Name)
+        }
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: maps-windows-${{ matrix.dir }}
+        path: maps/
+        retention-days: 90
+        if-no-files-found: error
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: qla-windows-${{ matrix.arch }}

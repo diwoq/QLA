@@ -457,8 +457,7 @@ static void CG_CheckAutoFire(void) {
         return;
     }
 
-    if (atoi(CG_ConfigString(CS_PAUSE_START_TIME)) != 0 ||
-        atoi(CG_ConfigString(CS_PAUSE_END_TIME)) != 0) {
+    if (cgs.freezeEnd || (cg.predictedPlayerState.pm_flags & PMF_PAUSED)) {
         return;
     }
 
