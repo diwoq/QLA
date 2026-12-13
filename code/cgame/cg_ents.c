@@ -1233,6 +1233,18 @@ static void CG_CalcEntityLerpPositions(centity_t* cent) {
     static int lastNudge;
     int frameMsec = cg_svFps.integer > 0 ? (int)(1000.0f / cg_svFps.integer) : 0;
     int timeshift = 0;
+    qboolean remotePlayer = cent->currentState.number < MAX_CLIENTS &&
+                            cent->currentState.clientNum != cg.predictedPlayerState.clientNum;
+
+#ifdef CGAME_Q3A
+    // OSP2-BE uses snapshot origins even when the server sends TR_LINEAR_STOP.
+    if (remotePlayer && !cg_smoothClients.integer) {
+        cent->currentState.pos.trType = TR_INTERPOLATE;
+        if (cent->interpolate) {
+            cent->nextState.pos.trType = TR_INTERPOLATE;
+        }
+    }
+#endif
 
     if (cent->interpolate && cent->currentState.pos.trType == TR_INTERPOLATE) {
         CG_InterpolateEntityPosition(cent);
@@ -1245,8 +1257,11 @@ static void CG_CalcEntityLerpPositions(centity_t* cent) {
         return;
     }
 
-    if (cent->currentState.number < MAX_CLIENTS &&
-        cent->currentState.clientNum != cg.predictedPlayerState.clientNum) {
+    if (remotePlayer
+#ifdef CGAME_Q3A
+        && cg_smoothClients.integer
+#endif
+    ) {
         cent->currentState.pos.trType = TR_LINEAR_STOP;
         cent->currentState.pos.trTime = cg.snap->serverTime;
         cent->currentState.pos.trDuration = frameMsec * 2;

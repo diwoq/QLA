@@ -614,7 +614,14 @@ typedef struct {
     char* maxString;
 } cvarTable_t;
 
+#ifdef CGAME_Q3A
+vmCvar_t cg_smoothClients;
+#endif
+
 static cvarTable_t cvarTable[] = {
+#ifdef CGAME_Q3A
+    {&cg_smoothClients, "cg_smoothClients", "0", CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
+#endif
     {&cg_autoswitch, "cg_autoswitch", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_drawGun, "cg_drawGun", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "3"},
     {&cg_gunSkin, "cg_gunSkin", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},

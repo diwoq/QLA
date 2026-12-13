@@ -2239,6 +2239,9 @@ void CG_DrawChat(float x, float y, float w, float h, float scale);
 void CG_InitColorWheel(void);
 
 void CG_ExecuteNewServerCommands(int latestSequence);
+#ifdef CGAME_Q3A
+extern vmCvar_t cg_smoothClients;
+#endif
 void CG_FlushDamageReport(void);
 void CG_ParseServerinfo(void);
 void CG_SetConfigValues(void);
