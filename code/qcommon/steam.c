@@ -1294,6 +1294,7 @@ static void Steam_Start(qboolean started) {
         Sys_Sleep(1000);
     }
     st.clientUp = qtrue;
+    Sys_CrashInit();
     if (st.Matchmaking) {
         st.matchmaking = st.Matchmaking();
     }
@@ -1388,6 +1389,7 @@ void Steam_GS_Init(void) {
         return;
     }
     st.serverUp = qtrue;
+    Sys_CrashInit();
     if (Cvar_VariableIntegerValue("dedicated") > 0) {
         st.ugc = st.GameServerUGC ? st.GameServerUGC() : NULL;
         Steam_WorkshopListen(qtrue);

@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <string.h>
 #include <ctype.h>
 #include <errno.h>
+#include <time.h>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -279,7 +280,137 @@ void Sys_AnsiColorPrint(const char* msg) {
     }
 }
 
+static char crashTail[8192];
+static int crashTailAt;
+static qboolean crashTailFull;
+
+static void Sys_CrashNote(const char* msg) {
+    int at = crashTailAt;
+
+    while (*msg) {
+        crashTail[at] = *msg++;
+        if (++at == (int)sizeof(crashTail)) {
+            at = 0;
+            crashTailFull = qtrue;
+        }
+    }
+    crashTailAt = at;
+}
+
+int Sys_CrashAppend(char* out, int size, int len, const char* fmt, ...) {
+    va_list argptr;
+    int n;
+
+    if (len < 0 || len >= size - 1) {
+        return len;
+    }
+    va_start(argptr, fmt);
+    n = Q_vsnprintf(out + len, (size_t)(size - len), fmt, argptr);
+    va_end(argptr);
+    if (n < 0) {
+        out[len] = '\0';
+        return len;
+    }
+    len += n;
+    return len > size - 1 ? size - 1 : len;
+}
+
+static const char* Sys_CrashCvar(const char* name, const char* fallback) {
+    const char* value = Cvar_VariableString(name);
+
+    return *value ? value : fallback;
+}
+
+int Sys_CrashHeader(char* out, int size) {
+    char stamp[32];
+    time_t now = time(NULL);
+    struct tm* local = localtime(&now);
+    int len = 0;
+
+    if (!local || !strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", local)) {
+        Q_strncpyz(stamp, "?", sizeof(stamp));
+    }
+    len = Sys_CrashAppend(out, size, len, "QLA crash report\n");
+    len = Sys_CrashAppend(out, size, len, "Version: %s\n", Sys_CrashCvar("version", PRODUCT_VERSION));
+    len = Sys_CrashAppend(out, size, len, "Time: %s\n", stamp);
+    len = Sys_CrashAppend(out, size, len, "Map: %s\n", Sys_CrashCvar("mapname", "-"));
+    len = Sys_CrashAppend(out, size, len, "Server: %s\n", Sys_CrashCvar("cl_currentServerAddress", "-"));
+    len = Sys_CrashAppend(out, size, len, "Renderer: %s\n", Sys_CrashCvar("cl_renderer", "-"));
+    return len;
+}
+
+static qboolean Sys_CrashSecret(const char* line, int length) {
+    static const char word[] = "password";
+    int i, j;
+
+    for (i = 0; i + (int)sizeof(word) - 1 <= length; i++) {
+        for (j = 0; word[j] && tolower((unsigned char)line[i + j]) == word[j]; j++) {
+        }
+        if (!word[j]) {
+            return qtrue;
+        }
+    }
+    return qfalse;
+}
+
+int Sys_CrashTail(char* out, int size) {
+    int at = crashTailAt;
+    int count = crashTailFull ? (int)sizeof(crashTail) : at;
+    int start = crashTailFull ? at : 0;
+    int first = 0, len = 0, i;
+    qboolean skip = crashTailFull;
+
+    if (size <= 1) {
+        if (size == 1) {
+            out[0] = '\0';
+        }
+        return 0;
+    }
+    while (first < count) {
+        int end = first, length;
+        const char* line;
+        char piece[256];
+
+        while (end < count && crashTail[(start + end) % (int)sizeof(crashTail)] != '\n') {
+            end++;
+        }
+        length = end - first;
+        if (length > (int)sizeof(piece) - 1) {
+            length = (int)sizeof(piece) - 1;
+        }
+        for (i = 0; i < length; i++) {
+            piece[i] = crashTail[(start + first + i) % (int)sizeof(crashTail)];
+        }
+        piece[length] = '\0';
+        line = Sys_CrashSecret(piece, length) ? "(line hidden)" : piece;
+        if (!skip && (end < count || length)) {
+            len = Sys_CrashAppend(out, size, len, "%s\n", line);
+        }
+        skip = qfalse;
+        first = end + 1;
+    }
+    return len;
+}
+
+qboolean Sys_CrashPath(char* out, int size, const char* name, qboolean game) {
+    const char* home = Cvar_VariableString("fs_homepath");
+
+    if (!*home) {
+        home = Sys_BinaryPath();
+    }
+    if (!home || !*home) {
+        return qfalse;
+    }
+    if (game) {
+        Sys_CrashAppend(out, size, 0, "%s%c%s%c%s", home, PATH_SEP, BASEGAME_DIR, PATH_SEP, name);
+    } else {
+        Sys_CrashAppend(out, size, 0, "%s%c%s", home, PATH_SEP, name);
+    }
+    return qtrue;
+}
+
 void Sys_Print(const char* msg) {
+    Sys_CrashNote(msg);
     CON_LogWrite(msg);
     CON_Print(msg);
 }
@@ -497,6 +628,24 @@ static const char* Sys_LayoutRoot(const char* dir) {
     return Sys_PathIsDir(probe) ? root : dir;
 }
 
+static qboolean Sys_IsCrash(int signal) {
+    switch (signal) {
+    case SIGSEGV:
+    case SIGILL:
+    case SIGFPE:
+    case SIGABRT:
+#ifdef SIGBUS
+    case SIGBUS:
+#endif
+#ifdef SIGTRAP
+    case SIGTRAP:
+#endif
+        return qtrue;
+    default:
+        return qfalse;
+    }
+}
+
 void Sys_SigHandler(int signal) {
     static qboolean signalcaught = qfalse;
 
@@ -505,6 +654,9 @@ void Sys_SigHandler(int signal) {
                 signal);
     } else {
         signalcaught = qtrue;
+        if (Sys_IsCrash(signal)) {
+            Sys_CrashSignal(signal);
+        }
         VM_Forced_Unload_Start();
         CL_Shutdown(va("Received signal %d", signal), qtrue, qtrue);
         SV_Shutdown(va("Received signal %d", signal));

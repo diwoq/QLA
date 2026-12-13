@@ -1537,6 +1537,7 @@ static void CG_DrawRewardIcon(float x, float y, float w, float h, qhandle_t shad
 
 #define REWARD_ICON_SIZE 32.0f
 #define REWARD_COUNT_GAP 8.0f
+#define REWARD_ROW_STEP 1.5f
 #define REWARD_COUNT_DROP 0.75f
 #define REWARD_COUNT_SCALE 0.2f
 #define REWARD_X 320.0f
@@ -1686,8 +1687,8 @@ static float CG_RewardY(float h) {
 static void CG_DrawReward(void) {
 	vec4_t color;
 	const char* count;
-	float scale, x, y, w, h, gap, total;
-	int i, remaining, saved;
+	float scale, x, y, w, h, gap, step, total;
+	int i, icons, remaining, saved;
 
 	remaining = REWARD_TIME - (cg.time - cg.rewardTime);
 	if (!cg.rewardTime || remaining <= 0) {
@@ -1724,12 +1725,16 @@ static void CG_DrawReward(void) {
 	h = REWARD_ICON_SIZE * scale;
 	y = CG_RewardY(h);
 	count = cg.rewardCount[0] > cg_drawRewardsRowSize.integer ? va("%d", cg.rewardCount[0]) : NULL;
+	icons = count || cg.rewardCount[0] < 1 ? 1 : cg.rewardCount[0];
 	gap = REWARD_COUNT_GAP * scale;
-	total = count ? w + gap + CG_DrawTextWidth(count, REWARD_COUNT_SCALE * scale, 0, 0) : w;
+	step = w * REWARD_ROW_STEP;
+	total = count ? w + gap + CG_DrawTextWidth(count, REWARD_COUNT_SCALE * scale, 0, 0) : w + step * (icons - 1);
 	x = REWARD_X - total * 0.5f;
 
 	trap_R_SetColor(color);
-	CG_DrawRewardIcon(x, y, w, h, cg.rewardShader[0]);
+	for (i = 0; i < icons; i++) {
+		CG_DrawRewardIcon(x + step * i, y, w, h, cg.rewardShader[0]);
+	}
 	if (count) {
 		CG_DrawText(x + w + gap, y + h * REWARD_COUNT_DROP, 0, REWARD_COUNT_SCALE * scale, color, count, 0, 0, 0);
 	}

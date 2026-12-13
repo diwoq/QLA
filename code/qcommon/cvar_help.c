@@ -841,6 +841,9 @@ static const cvarHelp_t cvarHelp[] = {
     {"rate", "most bytes per second the server may send you"},
     {"cl_maxpackets", "most packets per second sent to the server"},
     {"cl_packetdup", "earlier commands each packet repeats, against packet loss"},
+    {"cl_cmdPerFrame", "commands sent above 250 fps or with no fps limit\n"
+                       HV("0") "4 ms each, like Quake Live at 250 fps\n"
+                       HV("1") "One per frame, 1 ms at 1000 fps"},
     {"cl_timeNudge", "shifts the view in time, in milliseconds: negative is closer to the server's present"},
     {"cl_timeout", "seconds without server packets before disconnecting"},
     {"cl_maxPing", "the server browser leaves out servers with a higher ping"},

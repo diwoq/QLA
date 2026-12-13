@@ -107,6 +107,7 @@ bundle_dep() {
     install_name_tool -add_rpath "@loader_path/" "$dst" 2>/dev/null || true
     echo "  Bundled ${name}"
     rewrite_homebrew_deps "$dst"
+    codesign --force --sign - "$dst"
 }
 
 rewrite_homebrew_deps() {

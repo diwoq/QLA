@@ -48,6 +48,8 @@ The original game assets are distributed separately.
 
 The project is at an early stage. The features listed above describe the project's goals and may be only partially implemented.
 
+[Quake III Arena compatibility checklist (Russian)](Q3A-CHECKLIST.md)
+
 ## License
 
 The source code is licensed under the [GNU General Public License v2.0 (GPLv2)](COPYING.txt).

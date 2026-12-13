@@ -52,6 +52,7 @@ cvar_t* cl_timeout;
 cvar_t* cl_demoRecordMessage;
 cvar_t* cl_maxpackets;
 cvar_t* cl_packetdup;
+cvar_t* cl_cmdPerFrame;
 cvar_t* cl_timeNudge;
 cvar_t* cl_autoTimeNudge;
 cvar_t* cl_showTimeDelta;
@@ -4436,6 +4437,8 @@ void CL_Init(void) {
 
     cl_maxpackets = Cvar_Get("cl_maxpackets", "125", CVAR_CHEAT);
     cl_packetdup = Cvar_Get("cl_packetdup", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
+    cl_cmdPerFrame = Cvar_Get("cl_cmdPerFrame", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
+    Cvar_CheckRange(cl_cmdPerFrame, 0, 1, qtrue);
 
     cl_run = Cvar_Get("cl_run", "1", CVAR_ARCHIVE);
 
