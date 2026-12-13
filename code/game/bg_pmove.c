@@ -40,16 +40,6 @@ float pm_waterfriction = 1.0f;
 float pm_flightfriction = 3.0f;
 float pm_spectatorfriction = 5.0f;
 
-#ifdef CGAME_Q3A
-float pm_jumpVelocity = 270.0f;
-float pm_jumpTimeDeltaMin = 0.0f;
-int pm_autoHop = 0;
-int pm_bunnyHop = 0;
-float pm_stepHeight = 18.0f;
-float pm_waterSwimScale = 0.5f;
-float pm_waterWadeScale = 0.5f;
-int pm_weaponRaiseTime = 250;
-#else
 float pm_jumpVelocity = 275.0f;
 float pm_jumpTimeDeltaMin = 100.0f;
 int pm_autoHop = 1;
@@ -58,7 +48,6 @@ float pm_stepHeight = 22.0f;
 float pm_waterSwimScale = 0.559f;
 float pm_waterWadeScale = 0.75f;
 int pm_weaponRaiseTime = 200;
-#endif
 float pm_jumpVelocityMax = 700.0f;
 float pm_jumpVelocityScaleAdd = 0.4f;
 float pm_jumpVelocityTimeThreshold = 500.0f;
@@ -128,34 +117,8 @@ void PM_SetDoubleJump(int value)                      { pm_doubleJump = value; }
 void PM_SetCrouchSlide(int value)                     { pm_crouchSlide = value; }
 void PM_SetVelocityGH(float value)                    { pm_velocityGH = value; }
 
-#ifdef CGAME_Q3A
-static qboolean PM_Q3APromode(void) {
-    return (pm->q3aPhysics.ospMode & (Q3A_OSP_PROMODE | Q3A_OSP_CPMA)) != 0;
-}
-
-static qboolean PM_Q3AAlternateWater(void) {
-    return !pm->q3aPhysics.q3msk &&
-           (pm->q3aPhysics.ospMode & (Q3A_OSP_PROMODE | Q3A_OSP_CQ3 | Q3A_OSP_CPMA));
-}
-#endif
 
 void PM_SetMovementConfig(void) {
-#ifdef CGAME_Q3A
-    qboolean water = PM_Q3AAlternateWater();
-    qboolean promode = PM_Q3APromode();
-    qboolean airControl = promode && !(pm->q3aPhysics.q3msk && pm->q3aPhysics.movementLock);
-    pm_airControl = airControl ? 150.0f : 0.0f;
-    pm_airAccel = 1.0f;
-    pm_airStopAccel = airControl ? 2.5f : 1.0f;
-    pm_strafeAccel = airControl ? 70.0f : 1.0f;
-    pm_walkAccel = promode && !pm->q3aPhysics.q3msk ? 15.0f : 10.0f;
-    pm_wishSpeed = airControl ? 30.0f : 400.0f;
-    pm_chainJump = 0;
-    pm_wateraccelerate = water ? 5.0f : 4.0f;
-    pm_waterfriction = water ? 0.5f : 1.0f;
-    pm_waterSwimScale = water ? 0.54f : 0.5f;
-    pm_waterWadeScale = water ? 0.585f : pm->q3aPhysics.osp ? 0.7f : 0.5f;
-#else
     if (pm->ps->pm_flags & PMF_PROMODE) {
         pm_airControl = 150.0f;
         pm_airAccel = 1.1f;
@@ -175,7 +138,6 @@ void PM_SetMovementConfig(void) {
         pm_circleStrafeFriction = pm_friction;
         pm_wishSpeed = 400.0f;
     }
-#endif
 }
 
 void PM_AddEvent(int newEvent) {
@@ -303,17 +265,8 @@ static void PM_Friction(void) {
     }
 
     if (pm->waterlevel > 0 && !pml.ladder) {
-#ifdef CGAME_Q3A
-        drop += speed * pm_waterfriction * pm->waterlevel * pml.frametime;
-#else
         drop += speed * (float)pm->waterlevel * pml.frametime;
-#endif
     }
-#ifdef CGAME_Q3A
-    if (pm->ps->powerups[PW_FLIGHT]) {
-        drop += speed * pm_flightfriction * pml.frametime;
-    }
-#endif
 
     if (pm->ps->pm_type == PM_SPECTATOR) {
         drop += speed * pm_spectatorfriction * pml.frametime;
@@ -562,18 +515,6 @@ void PM_DoJump(void) {
     }
 
     pm->ps->groundEntityNum = ENTITYNUM_NONE;
-#ifdef CGAME_Q3A
-    if (PM_Q3APromode() && !(pm->q3aPhysics.q3msk && pm->q3aPhysics.movementLock)) {
-        qboolean cpma = (pm->q3aPhysics.ospMode & Q3A_OSP_CPMA) != 0;
-        jumpVel = cpma ? 275.0f : 270.0f;
-        jumpVel += MAX(pm->ps->velocity[2], 0);
-        if (pm->ps->stats[Q3A_STAT_OSP_PHYS] > 0) {
-            jumpVel += cpma ? 105.0f : 100.0f;
-            pm->ps->stats[Q3A_STAT_OSP_STEP] = 1;
-        }
-        pm->ps->stats[Q3A_STAT_OSP_PHYS] = 400;
-    }
-#endif
     if (pm_rampJump && pml.crouchStepJumpFlag != 1) {
         pm->ps->velocity[2] *= pm_rampJumpScale;
         pm->ps->velocity[2] += jumpVel;
@@ -601,11 +542,6 @@ void PM_DoJump(void) {
 }
 
 qboolean PM_WouldJump(void) {
-#ifdef CGAME_Q3A
-    if (pm->ps->pm_flags & PMF_RESPAWNED) {
-        return qfalse;
-    }
-#endif
     if (pm_autoHop && !(pm->ps->pm_flags & PMF_NO_AUTOHOP)) {
     } else if (pm->ps->pm_flags & PMF_ZOOM) {
         return qfalse;
@@ -764,22 +700,11 @@ static void PM_WaterMove(void) {
     PM_Accelerate(wishdir, wishspeed, pm_wateraccelerate);
 
     if (pml.groundPlane && DotProduct(pm->ps->velocity, pml.groundTrace.plane.normal) < 0) {
-#ifdef CGAME_Q3A
-        float speed = VectorLength(pm->ps->velocity);
-#endif
         PM_ClipVelocity(pm->ps->velocity, pml.groundTrace.plane.normal,
                         pm->ps->velocity, OVERCLIP);
-#ifdef CGAME_Q3A
-        VectorNormalize(pm->ps->velocity);
-        VectorScale(pm->ps->velocity, speed, pm->ps->velocity);
-#endif
     }
 
-#ifdef CGAME_Q3A
-    PM_SlideMove(qfalse);
-#else
     PM_StepSlideMove(qfalse);
-#endif
 }
 
 static void PM_InvulnerabilityMove(void) {
@@ -802,7 +727,6 @@ static void PM_FlyMove(void) {
     PM_StepSlideMove(qfalse);
 }
 
-#ifndef CGAME_Q3A
 static void PM_FlightMove(void) {
     playerState_t* ps = pm->ps;
 
@@ -833,7 +757,6 @@ static void PM_FlightMove(void) {
         PM_ForceLegsAnim(LEGS_JUMP);
     }
 }
-#endif
 
 static void PM_AirControl(vec3_t wishdir, float wishspeed) {
     float zspeed, speed, dot, k;
@@ -871,10 +794,6 @@ static void PM_AirMove(void) {
     float scale;
     float accel;
     usercmd_t cmd;
-#ifdef CGAME_Q3A
-    float zspeed, originalWishspeed;
-    qboolean cpma = (pm->q3aPhysics.ospMode & Q3A_OSP_CPMA) != 0;
-#endif
 
     if ((pm->ps->pm_flags & PMF_CROUCH_SLIDE) && pm->cmd.upmove >= 0) {
         pm->ps->crouchSlideTime += pml.msec * 5;
@@ -908,17 +827,8 @@ static void PM_AirMove(void) {
     wishspeed *= scale;
 
     accel = pm_airAccel;
-#ifdef CGAME_Q3A
-    originalWishspeed = wishspeed;
-    if (cpma && pm_airControl) {
-        PM_AirControl(wishdir, originalWishspeed);
-    }
-    if (pm_airControl || (pm->q3aPhysics.osp && !pm->q3aPhysics.movementLock)) {
-        if (DotProduct(pm->ps->velocity, wishvel) < 0) {
-#else
     if (pm->ps->pm_flags & PMF_PROMODE) {
         if (DotProduct(pm->ps->velocity, wishdir) < 0) {
-#endif
             accel = pm_airStopAccel;
         }
         if (pm->ps->movementDir == 2 || pm->ps->movementDir == 6) {
@@ -931,25 +841,9 @@ static void PM_AirMove(void) {
 
     PM_Accelerate(wishdir, wishspeed, accel);
 
-#ifdef CGAME_Q3A
-    if (!cpma && pm_airControl) {
-        PM_AirControl(wishdir, originalWishspeed);
-    }
-    if (cpma && pm_airControl && pml.groundPlane) {
-        float speed = sqrtf(pm->ps->velocity[0] * pm->ps->velocity[0] +
-                            pm->ps->velocity[1] * pm->ps->velocity[1]);
-        float cap = 2.0f * pm->ps->speed;
-        if (speed > cap && cap > 0.0f) {
-            pm->ps->velocity[0] *= cap / speed;
-            pm->ps->velocity[1] *= cap / speed;
-        }
-    }
-    zspeed = pm->ps->velocity[2];
-#else
     if (pm->ps->pm_flags & PMF_PROMODE) {
         PM_AirControl(wishdir, wishspeed);
     }
-#endif
 
     if (pml.groundPlane) {
         PM_ClipVelocity(pm->ps->velocity, pml.groundTrace.plane.normal,
@@ -958,11 +852,6 @@ static void PM_AirMove(void) {
 
     PM_StepSlideMove(qtrue);
 
-#ifdef CGAME_Q3A
-    if (pm->q3aPhysics.q3msk && (pm->q3aPhysics.ratFlags & Q3A_RAT_NOOVERBOUNCE)) {
-        pm->q3mskOverbounce = zspeed >= pm->ps->velocity[2];
-    }
-#else
     if (pm->ps->pm_flags & PMF_DUCKED) {
         PM_ForceLegsAnim(LEGS_IDLECR);
     } else if ((pm->ps->legsAnim & ~ANIM_TOGGLEBIT) == LEGS_IDLECR) {
@@ -973,7 +862,6 @@ static void PM_AirMove(void) {
     if (pm->ps->pm_flags & PMF_DOUBLE_JUMPED) {
         PM_CheckJump(qtrue);
     }
-#endif
 }
 
 static void PM_GrappleMove(void) {
@@ -1019,16 +907,12 @@ static void PM_WalkMove(void) {
     float scale;
     usercmd_t cmd;
     float accelerate;
-#ifdef CGAME_Q3A
-    float speed;
-#endif
 
     if (pm->waterlevel > 2 && DotProduct(pml.forward, pml.groundTrace.plane.normal) > 0) {
         PM_WaterMove();
         return;
     }
 
-#ifndef CGAME_Q3A
     if (bg_itemlist[pm->ps->stats[STAT_HOLDABLE_ITEM]].giTag == HI_FLIGHT &&
         (pm->ps->pm_flags & PMF_USE_ITEM_HELD) &&
         pm->ps->pm_type != PM_DEAD &&
@@ -1037,20 +921,13 @@ static void PM_WalkMove(void) {
         PM_FlightMove();
         return;
     }
-#endif
 
     if (PM_CheckJump(qfalse)
-#ifdef CGAME_Q3A
-        || pm->q3mskOverbounce
-#endif
     ) {
         if (pm->waterlevel > 1) {
             PM_WaterMove();
         } else {
             PM_AirMove();
-#ifdef CGAME_Q3A
-            pm->q3mskOverbounce = qfalse;
-#endif
         }
         return;
     }
@@ -1092,9 +969,6 @@ static void PM_WalkMove(void) {
     }
 
     if (pm->waterlevel
-#ifdef CGAME_Q3A
-        && !(pm->q3aPhysics.q3msk && pm->waterlevel == 1)
-#endif
     ) {
         float waterScale;
         if (pm->waterlevel == 1) {
@@ -1110,11 +984,9 @@ static void PM_WalkMove(void) {
 
     if ((pml.groundTrace.surfaceFlags & SURF_SLICK) || pm->ps->pm_flags & PMF_TIME_KNOCKBACK) {
         accelerate = pm_airaccelerate;
-#ifndef CGAME_Q3A
         if ((pm->ps->pm_flags & PMF_DUCKED) && (pml.groundTrace.surfaceFlags & SURF_SLICK)) {
             accelerate = 1.4f;
         }
-#endif
     } else {
         accelerate = pm_walkAccel;
     }
@@ -1125,15 +997,8 @@ static void PM_WalkMove(void) {
         pm->ps->velocity[2] -= pm->ps->gravity * pml.frametime;
     }
 
-#ifdef CGAME_Q3A
-    speed = VectorLength(pm->ps->velocity);
-#endif
     PM_ClipVelocity(pm->ps->velocity, pml.groundTrace.plane.normal,
                     pm->ps->velocity, OVERCLIP);
-#ifdef CGAME_Q3A
-    VectorNormalize(pm->ps->velocity);
-    VectorScale(pm->ps->velocity, speed, pm->ps->velocity);
-#endif
 
     if (!pm->ps->velocity[0] && !pm->ps->velocity[1]) {
         return;
@@ -1659,11 +1524,7 @@ static void PM_BeginWeaponChange(int weapon) {
     }
 
     pm->ps->weaponstate = WEAPON_DROPPING;
-#ifdef CGAME_Q3A
-    pm->ps->weaponTime += PM_Q3APromode() ? 0 : pm_weaponDropTime;
-#else
     pm->ps->weaponTime += pm_weaponDropTime;
-#endif
     PM_StartTorsoAnim(TORSO_DROP);
 }
 
@@ -1680,15 +1541,9 @@ static void PM_FinishWeaponChange(void) {
     }
 
     pm->ps->weapon = weapon;
-#ifndef CGAME_Q3A
     pm->ps->stats[STAT_SPINUP] = 0;
-#endif
     pm->ps->weaponstate = WEAPON_RAISING;
-#ifdef CGAME_Q3A
-    pm->ps->weaponTime += PM_Q3APromode() ? 0 : pm_weaponRaiseTime;
-#else
     pm->ps->weaponTime += pm_weaponRaiseTime;
-#endif
     PM_StartTorsoAnim(TORSO_RAISE);
 }
 
@@ -1741,16 +1596,6 @@ static void PM_Weapon(void) {
         pm->ps->pm_flags &= ~PMF_USE_ITEM_HELD;
     }
 
-#ifdef CGAME_Q3A
-    if (pm->q3aPhysics.osp) {
-        if (pm->ps->stats[Q3A_STAT_OSP_RAIL_DELAY] > 0) {
-            pm->ps->stats[Q3A_STAT_OSP_RAIL_DELAY] -= pml.msec;
-        }
-        if (pm->ps->stats[Q3A_STAT_OSP_WEAPON_DELAY] > 0) {
-            pm->ps->stats[Q3A_STAT_OSP_WEAPON_DELAY] -= pml.msec;
-        }
-    }
-#endif
     if (pm->ps->weaponTime > 0) {
         pm->ps->weaponTime -= pml.msec;
     }
@@ -1770,12 +1615,6 @@ static void PM_Weapon(void) {
         return;
     }
 
-#ifdef CGAME_Q3A
-    if (pm->q3aPhysics.osp && pm->ps->weapon == WP_RAILGUN &&
-        pm->ps->stats[Q3A_STAT_OSP_RAIL_DELAY] > 0) {
-        return;
-    }
-#endif
     if (pm->ps->weaponstate == WEAPON_RAISING) {
         pm->ps->weaponstate = WEAPON_READY;
         if (pm->ps->weapon == WP_GAUNTLET || pm->ps->weapon == WP_NUM_WEAPONS) {
@@ -1793,7 +1632,6 @@ static void PM_Weapon(void) {
     if (!(pm->cmd.buttons & BUTTON_ATTACK) || (pm->ps->pm_flags & PMF_FROZEN)) {
         pm->ps->weaponTime = 0;
         pm->ps->weaponstate = WEAPON_READY;
-#ifndef CGAME_Q3A
         int spin = pm->ps->stats[STAT_SPINUP] - pml.msec;
         if (spin < 0) {
             spin = 0;
@@ -1801,7 +1639,6 @@ static void PM_Weapon(void) {
             spin = 1000;
         }
         pm->ps->stats[STAT_SPINUP] = spin;
-#endif
         return;
     }
 
@@ -1828,11 +1665,7 @@ static void PM_Weapon(void) {
 
     if (!pm->ps->ammo[pm->ps->weapon]) {
         PM_AddEvent(EV_NOAMMO);
-#ifdef CGAME_Q3A
-        pm->ps->weaponTime += PM_Q3APromode() ? 100 : 500;
-#else
         pm->ps->weaponTime += 500;
-#endif
         return;
     }
 
@@ -1844,28 +1677,6 @@ static void PM_Weapon(void) {
 
     addTime = bg_weaponReloadTime[pm->ps->weapon];
 
-#ifdef CGAME_Q3A
-    if (pm->q3aPhysics.osp) {
-        int mode = pm->q3aPhysics.ospMode;
-        qboolean cpma = (mode & Q3A_OSP_CPMA) != 0;
-        if (pm->ps->weapon == WP_GRENADE_LAUNCHER && !cpma && (mode & Q3A_OSP_PROMODE)) {
-            addTime = 700;
-        } else if (pm->ps->weapon == WP_LIGHTNING && cpma) {
-            addTime = 66;
-        } else if (pm->ps->weapon == WP_RAILGUN) {
-            addTime = (mode & Q3A_OSP_FAST_RAIL) ? 1000 : cpma ? 1250 : 1500;
-            pm->ps->stats[Q3A_STAT_OSP_RAIL_DELAY] = cpma ? 1250 : 1500;
-        }
-        pm->ps->stats[Q3A_STAT_OSP_WEAPON_DELAY] =
-            (mode & Q3A_OSP_WEAPON_DELAY) ? ((mode & Q3A_OSP_FAST_RAIL) ? 100 : 200) : 0;
-        if (pm->ps->powerups[PW_HASTE]) {
-            if (pm->ps->weapon == WP_RAILGUN) {
-                pm->ps->stats[Q3A_STAT_OSP_RAIL_DELAY] /= 1.3f;
-            }
-            pm->ps->stats[Q3A_STAT_OSP_WEAPON_DELAY] /= 1.3f;
-        }
-    }
-#else
     if (pm->ps->weapon == WP_CHAINGUN) {
         int spin;
         if (pm->ps->stats[STAT_SPINUP] < 1000) {
@@ -1880,16 +1691,11 @@ static void PM_Weapon(void) {
         pm->ps->stats[STAT_SPINUP] = spin;
     }
 
-#endif
 
     if (pm->ps->powerups[PW_HASTE]) {
-#ifdef CGAME_Q3A
-        addTime /= 1.3f;
-#else
         addTime = (int)(addTime * (10.0 / 13.0));
     } else if (pm->ps->stats[STAT_RUNE] == 1) {
         addTime = (int)(addTime / 1.25);
-#endif
     }
 
     pm->ps->weaponTime += addTime;
@@ -2114,13 +1920,9 @@ void PmoveSingle(pmove_t* pmove) {
     }
 
     if (pm->ps->pm_type == PM_FREEZE) {
-#ifdef CGAME_Q3A
-        return;
-#else
         pm->cmd.forwardmove = 0;
         pm->cmd.rightmove = 0;
         pm->cmd.upmove = 0;
-#endif
     }
 
     if (pm->ps->pm_type == PM_TUTORIAL) {
@@ -2144,24 +1946,6 @@ void PmoveSingle(pmove_t* pmove) {
 
     PM_DropTimers();
 
-#ifdef CGAME_Q3A
-    if (pml.groundPlane && !pm->q3aPhysics.q3msk &&
-        (pm->q3aPhysics.ratFlags & Q3A_RAT_NOOVERBOUNCE) &&
-        DotProduct(pm->ps->velocity, pml.groundTrace.plane.normal) < 0.0f) {
-        PM_ClipVelocity(pm->ps->velocity, pml.groundTrace.plane.normal,
-                        pm->ps->velocity, OVERCLIP);
-    }
-    if (pm->q3aPhysics.osp && !(pm->q3aPhysics.q3msk && pm->q3aPhysics.movementLock)) {
-        if (pm->ps->stats[Q3A_STAT_OSP_PHYS] > 0) {
-            pm->ps->stats[Q3A_STAT_OSP_PHYS] -= pml.msec;
-        } else {
-            pm->ps->stats[Q3A_STAT_OSP_STEP] = 0;
-        }
-    }
-    if (pm->ps->powerups[PW_FLIGHT]) {
-        PM_FlyMove();
-    } else
-#else
     PM_CheckLadder();
     pm->ps->powerups[PW_FLIGHT] = 0;
     if (pm->ps->powerups[PW_INVULNERABILITY]) {
@@ -2171,7 +1955,6 @@ void PmoveSingle(pmove_t* pmove) {
         VectorClear(pm->ps->velocity);
         goto postMovement;
     }
-#endif
     if (pm->ps->pm_flags & PMF_GRAPPLE_PULL) {
         PM_GrappleMove();
         PM_AirMove();
@@ -2187,7 +1970,6 @@ void PmoveSingle(pmove_t* pmove) {
         PM_AirMove();
     }
 
-#ifndef CGAME_Q3A
 postMovement:
     if (pm->ps->stats[STAT_FLIGHT_REFUEL] != 0 && !(pm->ps->pm_flags & PMF_USE_ITEM_HELD)) {
         int fuel = (int)((float)pm->ps->stats[STAT_FLIGHT_REFUEL] * pml.frametime)
@@ -2197,7 +1979,6 @@ postMovement:
         }
         pm->ps->stats[STAT_MAX_FLIGHT_FUEL] = fuel;
     }
-#endif
 
     PM_Animate();
 
@@ -2211,34 +1992,6 @@ postMovement:
     PM_Footsteps();
 
     PM_WaterEvents();
-#ifdef CGAME_Q3A
-    {
-        extern void trap_SnapVector(float* v);
-        int fps = pm->q3aPhysics.lockFps;
-        if ((fps || pm->q3aPhysics.accurate) && pm->ps->stats[STAT_HEALTH] > 0) {
-            int i;
-            float amount = fps ? 0.2f : 0.5f;
-            if (!fps) {
-                fps = pm->q3aPhysics.accurate == 2 ? 125 : 75;
-                if (VectorLengthSquared(pm->ps->velocity) < 0.25f) {
-                    VectorClear(pm->ps->velocity);
-                    return;
-                }
-            }
-            float factor = pml.msec * (float)fps / 1000.0f;
-            for (i = 0; i < 3; i++) {
-                float velocity = pm->ps->velocity[i];
-                if (fabsf(velocity - pml.previous_velocity[i]) > amount / factor) {
-                    pm->ps->velocity[i] += velocity < 0.0f ? -amount * factor : amount * factor;
-                }
-            }
-        } else if (!pm->q3aPhysics.floatVelocity &&
-                   !((pm->q3aPhysics.osp || pm->q3aPhysics.q3msk) &&
-                     pm->ps->powerups[PW_FLIGHT] && !pml.groundPlane)) {
-            trap_SnapVector(pm->ps->velocity);
-        }
-    }
-#endif
 }
 
 void Pmove(pmove_t* pmove) {
@@ -2259,11 +2012,6 @@ void Pmove(pmove_t* pmove) {
     while (pmove->ps->commandTime != finalTime) {
         int msec;
         int maxMsec = 66;
-#ifdef CGAME_Q3A
-        if (pmove->fixedMsec > 0) {
-            maxMsec = pmove->fixedMsec;
-        }
-#endif
 
         msec = finalTime - pmove->ps->commandTime;
 

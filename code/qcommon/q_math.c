@@ -774,9 +774,16 @@ vec_t VectorNormalize(vec3_t v) {
 
     length = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
 
+#ifdef CGAME_Q3A
+    // Q3A returns sqrt directly. Pmove uses this length as wishspeed.
+    length = sqrt(length);
+    if (length) {
+        ilength = 1 / length;
+#else
     if (length) {
         ilength = 1 / (float)sqrt(length);
         length *= ilength;
+#endif
         v[0] *= ilength;
         v[1] *= ilength;
         v[2] *= ilength;
@@ -790,9 +797,16 @@ vec_t VectorNormalize2(const vec3_t v, vec3_t out) {
 
     length = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
 
+#ifdef CGAME_Q3A
+    // Q3A returns sqrt directly. Pmove uses this length as wishspeed.
+    length = sqrt(length);
+    if (length) {
+        ilength = 1 / length;
+#else
     if (length) {
         ilength = 1 / (float)sqrt(length);
         length *= ilength;
+#endif
         out[0] = v[0] * ilength;
         out[1] = v[1] * ilength;
         out[2] = v[2] * ilength;
@@ -876,16 +890,23 @@ void MatrixMultiply(float in1[3][3], float in2[3][3], float out[3][3]) {
 }
 
 void AngleVectors(const vec3_t angles, vec3_t forward, vec3_t right, vec3_t up) {
+#ifdef CGAME_Q3A
+    // OSP and baseq3 use float pi. Rounding only after multiplying by
+    // the view angle changes wishdir and can flip a velocity snap.
+    const float radiansPerDegree = (float)M_PI * 2 / 360;
+#else
+    const double radiansPerDegree = M_PI * 2 / 360;
+#endif
     float angle;
     static float sr, sp, sy, cr, cp, cy;
 
-    angle = angles[YAW] * (M_PI * 2 / 360);
+    angle = angles[YAW] * radiansPerDegree;
     sy = sin(angle);
     cy = cos(angle);
-    angle = angles[PITCH] * (M_PI * 2 / 360);
+    angle = angles[PITCH] * radiansPerDegree;
     sp = sin(angle);
     cp = cos(angle);
-    angle = angles[ROLL] * (M_PI * 2 / 360);
+    angle = angles[ROLL] * radiansPerDegree;
     sr = sin(angle);
     cr = cos(angle);
 
