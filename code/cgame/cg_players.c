@@ -268,6 +268,10 @@ static qboolean CG_RegisterClientSkin(clientInfo_t* ci, const char* modelName, c
 }
 
 static void CG_CalcModelScale(clientInfo_t* ci) {
+#ifdef CGAME_Q3A
+    // Q3 uses native MD3 proportions without fitting players to the bounding box.
+    ci->modelScale = 1.0f;
+#else
     vec3_t legsMins, legsMaxs;
     vec3_t torsoMins, torsoMaxs;
     vec3_t headMins, headMaxs;
@@ -287,6 +291,7 @@ static void CG_CalcModelScale(clientInfo_t* ci) {
     totalHeight += headMaxs[2] + tag.origin[2];
 
     ci->modelScale = (56.0f / totalHeight) * cgs.playerModelScale;
+#endif
 }
 
 static qboolean CG_RegisterClientModelname(clientInfo_t* ci, const char* modelName, const char* skinName, const char* headModelName, const char* headSkinName) {
