@@ -844,11 +844,18 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
     }
 
 #ifdef CGAME_Q3A
+    if ((event == EV_MISSILE_HIT || event == EV_MISSILE_MISS || event == EV_MISSILE_MISS_METAL) &&
+        CG_Q3AConsumeImpact(es->weapon, -1, position)) return;
+    if (event == EV_RAILTRAIL && CG_Q3AConsumeImpact(WP_RAILGUN, es->clientNum, position)) return;
+    if ((event == EV_BULLET_HIT_WALL || event == EV_BULLET_HIT_FLESH) &&
+        CG_Q3AConsumeImpact(WP_MACHINEGUN, es->otherEntityNum, position)) return;
+    if (event == EV_SHOTGUN && CG_Q3AConsumeImpact(WP_SHOTGUN, es->otherEntityNum, position)) return;
+
     // Wire event 83 overlaps EV_FOOTSTEP_SNOW. Damage plums are standalone entities.
     if (event == Q3A_EV_DAMAGEPLUM && es->eType == ET_EVENTS + Q3A_EV_DAMAGEPLUM) {
         DEBUGNAME("EV_DAMAGEPLUM");
         if (es->otherEntityNum == cg.snap->ps.clientNum) {
-            CG_Q3ADamagePlum(es->time, position);
+            if (CG_Q3AConfirmHits(1, qfalse, qtrue)) CG_Q3ADamagePlum(es->time, position);
         }
         return;
     }

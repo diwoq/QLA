@@ -154,6 +154,9 @@ static void CG_SelectPreferredWeapon(void) {
 }
 
 void CG_Respawn(void) {
+#ifdef CGAME_Q3A
+    CG_Q3AResetWeaponPrediction();
+#endif
     cg.thisFrameTeleport = qtrue;
 
     cg.weaponSelectTime = cg.time;
@@ -210,6 +213,9 @@ void CG_CheckPlayerstateEvents(playerState_t* ps, playerState_t* ops) {
             cent->currentState.event = event;
             cent->currentState.eventParm = ps->eventParms[i & (MAX_PS_EVENTS - 1)];
             if (!CG_EventIsStale()) {
+#ifdef CGAME_Q3A
+                if (event == EV_FIRE_WEAPON) CG_Q3APredictFire(i);
+#endif
                 CG_EntityEvent(cent, cent->lerpOrigin);
             }
 
@@ -308,12 +314,31 @@ static int CG_HitDamageTier(int damage) {
     return 0;
 }
 
+#ifdef CGAME_Q3A
+void CG_Q3AHitSound(int damage) {
+    if (cg.time == cg_ospKillHitTime || damage <= 0) return;
+    if (cg_hitBeep.integer == 10) {
+        trap_S_StartLocalSound(cgs.media.ospHitSounds[2][0], CHAN_LOCAL_SOUND);
+    } else if (cg_hitBeep.integer == 1) {
+        trap_S_StartLocalSound(cgs.media.hitSounds[1], CHAN_LOCAL_SOUND);
+    } else if (cg_hitBeep.integer == 2 || cg_hitBeep.integer == 3) {
+        int tier = CG_HitDamageTier(CG_StackHitDamage(damage));
+        if (cg_hitBeep.integer == 3) tier = 3 - tier;
+        trap_S_StartLocalSound(cgs.media.hitSounds[tier], CHAN_LOCAL_SOUND);
+    } else {
+        CG_OSP_HitBeepDamage(damage);
+    }
+}
+#endif
+
 static void CG_CheckHitSounds(const playerState_t* ps, const playerState_t* ops) {
     if (ps->persistant[PERS_HITS] > ops->persistant[PERS_HITS]) {
 #ifdef CGAME_Q3A
-        if (cg.time == cg_ospKillHitTime) {
-            return;
-        }
+        // Q3A wire slot 7 distinguishes hit counts from accumulated damage.
+        int attackInfo = ps->persistant[7];
+        int hits = ps->persistant[PERS_HITS] - ops->persistant[PERS_HITS];
+        hits = CG_Q3AConfirmHits(hits, !attackInfo, qfalse);
+        if (hits) CG_Q3AHitSound((attackInfo & 255) ? (attackInfo & 255) : hits);
 #else
         if (cg_killBeep.integer >= 1 &&
             ps->persistant[PERS_ATTACKEE_ARMOR] > ops->persistant[PERS_ATTACKEE_ARMOR]) {
@@ -322,32 +347,12 @@ static void CG_CheckHitSounds(const playerState_t* ps, const playerState_t* ops)
                                          CHAN_LOCAL_SOUND, s_killBeepVolume.value);
             return;
         }
-#endif
         if (cg_hitBeep.integer == 10) {
             trap_S_StartLocalSound(cgs.media.ospHitSounds[2][0], CHAN_LOCAL_SOUND);
-#ifdef CGAME_Q3A
-        } else if (cg_hitBeep.integer == 1) {
-            trap_S_StartLocalSound(cgs.media.hitSounds[1], CHAN_LOCAL_SOUND);
-        } else if (cg_hitBeep.integer >= 2 && cg_hitBeep.integer <= 9) {
-            // Q3A stores attack information in wire slot 7.
-            enum { Q3A_PERS_ATTACKEE_ARMOR = 7 };
-            int attackInfo = ps->persistant[Q3A_PERS_ATTACKEE_ARMOR];
-            int hits = ps->persistant[PERS_HITS] - ops->persistant[PERS_HITS];
-            int damage = attackInfo ? (attackInfo & 0xff) : hits;
-            if (cg_hitBeep.integer >= 4) {
-                CG_OSP_HitBeepDamage(damage);
-            } else {
-                int tier = CG_HitDamageTier(CG_StackHitDamage(damage));
-                if (cg_hitBeep.integer == 3) {
-                    tier = 3 - tier;
-                }
-                trap_S_StartLocalSound(cgs.media.hitSounds[tier], CHAN_LOCAL_SOUND);
-            }
-#else
         } else if (cg_hitBeep.integer > 0 && cg_hitBeep.integer < 4) {
             trap_S_StartLocalSound(CG_HitBeepSound(ps), CHAN_LOCAL_SOUND);
-#endif
         }
+#endif
     } else if (ps->persistant[PERS_HITS] < ops->persistant[PERS_HITS] && cg_hitBeep.integer) {
         trap_S_StartLocalSound(cgs.media.hitTeamSound, CHAN_LOCAL_SOUND);
     }
@@ -513,6 +518,9 @@ void CG_CheckLocalSounds(playerState_t* ps, playerState_t* ops) {
 
 void CG_TransitionPlayerState(playerState_t* ps, playerState_t* ops) {
     if (ps->clientNum != ops->clientNum) {
+#ifdef CGAME_Q3A
+        CG_Q3AResetWeaponPrediction();
+#endif
         cg.thisFrameTeleport = qtrue;
         *ops = *ps;
     }

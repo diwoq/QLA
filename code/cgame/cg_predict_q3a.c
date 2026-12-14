@@ -61,7 +61,14 @@ void CG_BuildSolidList(void) {
     }
 }
 
-static void CG_ClipMoveToEntities(const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask, trace_t* tr, qboolean capsule, qboolean movement) {
+typedef struct {
+    qboolean predicted;
+    const int* ignored;
+    int count;
+    float width;
+} shotTrace_t;
+
+static void CG_ClipMoveToEntities(const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask, trace_t* tr, qboolean capsule, qboolean movement, const shotTrace_t* shot) {
     int i, x, zd, zu;
     trace_t trace;
     entityState_t* ent;
@@ -71,9 +78,18 @@ static void CG_ClipMoveToEntities(const vec3_t start, const vec3_t mins, const v
     centity_t* cent;
 
     for (i = 0; i < cg_numSolidEntities; i++) {
+        qboolean playerShot;
         cent = cg_solidEntities[i];
         ent = &cent->currentState;
-
+        playerShot = shot && ent->eType == ET_PLAYER && ent->number >= 0 &&
+                     ent->number < MAX_CLIENTS && ent->solid != SOLID_BMODEL;
+        if (playerShot) {
+            int k;
+            for (k = 0; k < shot->count; k++) {
+                if (shot->ignored[k] == ent->number) break;
+            }
+            if (k < shot->count) continue;
+        }
         if (ent->number == skipNumber) {
             continue;
         }
@@ -102,10 +118,11 @@ static void CG_ClipMoveToEntities(const vec3_t start, const vec3_t mins, const v
             bmins[2] = -zd;
             bmaxs[2] = zu;
 
+            VectorCopy(cent->lerpOrigin, origin);
+            if (playerShot) CG_Q3AShotBounds(cent, origin, bmins, bmaxs, shot->predicted);
             cmodel = capsule ? trap_CM_TempCapsuleModel(bmins, bmaxs)
                              : trap_CM_TempBoxModel(bmins, bmaxs);
             VectorCopy(vec3_origin, angles);
-            VectorCopy(cent->lerpOrigin, origin);
         }
 
         if (capsule) {
@@ -116,6 +133,8 @@ static void CG_ClipMoveToEntities(const vec3_t start, const vec3_t mins, const v
                                         mins, maxs, cmodel, mask, origin, angles);
         }
 
+        if (playerShot && (trace.startsolid || trace.fraction < 1) &&
+            !CG_Q3ARefineShot(&trace, start, end, origin, bmins, bmaxs, shot->width)) continue;
         if (trace.allsolid || trace.fraction < tr->fraction) {
             trace.entityNum = ent->number;
             *tr = trace;
@@ -133,9 +152,20 @@ void CG_Trace(trace_t* result, const vec3_t start, const vec3_t mins, const vec3
 
     trap_CM_BoxTrace(&t, start, end, mins, maxs, 0, mask);
     t.entityNum = t.fraction != 1.0 ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
-    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, &t, qfalse, qfalse);
+    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, &t, qfalse, qfalse, NULL);
 
     *result = t;
+}
+
+void CG_Q3AShotTrace(trace_t* tr, const vec3_t start, const vec3_t end, int skip, int weapon,
+                     qboolean predicted, const int* ignored, int count) {
+    shotTrace_t shot = {predicted, ignored, count, CG_Q3AShotWidth(weapon)};
+    float w = shot.width;
+    vec3_t mins = {-w, -w, -w}, maxs = {w, w, w};
+
+    trap_CM_BoxTrace(tr, start, end, mins, maxs, 0, MASK_SHOT);
+    tr->entityNum = tr->fraction != 1.0f ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
+    CG_ClipMoveToEntities(start, mins, maxs, end, skip, MASK_SHOT, tr, qfalse, qfalse, &shot);
 }
 
 static void CG_Q3AMoveTrace(trace_t* result, const vec3_t start, const vec3_t mins,
@@ -149,7 +179,7 @@ static void CG_Q3AMoveTrace(trace_t* result, const vec3_t start, const vec3_t mi
     }
     trap_CM_BoxTrace(result, start, end, mins, maxs, 0, mask);
     result->entityNum = result->fraction != 1.0f ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
-    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, result, qfalse, qtrue);
+    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, result, qfalse, qtrue, NULL);
 }
 
 void CG_CapsuleTrace(trace_t* result, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask) {
@@ -157,7 +187,7 @@ void CG_CapsuleTrace(trace_t* result, const vec3_t start, const vec3_t mins, con
 
     trap_CM_CapsuleTrace(&t, start, end, mins, maxs, 0, mask);
     t.entityNum = t.fraction != 1.0 ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
-    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, &t, qtrue, qfalse);
+    CG_ClipMoveToEntities(start, mins, maxs, end, skipNumber, mask, &t, qtrue, qfalse, NULL);
 
     *result = t;
 }
@@ -528,7 +558,11 @@ void CG_PredictPlayerState(void) {
             int msec = cg_pmove.fixedMsec;
             cg_pmove.cmd.serverTime = ((cg_pmove.cmd.serverTime + msec - 1) / msec) * msec;
         }
-        Pmove(&cg_pmove);
+        {
+            int before = cg.predictedPlayerState.eventSequence;
+            Pmove(&cg_pmove);
+            CG_Q3ARecordFire(before, &cg.predictedPlayerState);
+        }
         cg.q3mskOverbounceTimes[cmdNum & CMD_MASK] =
             cg_pmove.q3mskOverbounce ? cg.predictedPlayerState.commandTime : 0;
         moved = qtrue;

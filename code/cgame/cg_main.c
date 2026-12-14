@@ -626,6 +626,8 @@ vmCvar_t cg_smoothClients;
 
 static cvarTable_t cvarTable[] = {
 #ifdef CGAME_Q3A
+    {&cg_predictMissiles, "cg_predictMissiles", "1", CVAR_ARCHIVE},
+    {&cg_predictHitscan, "cg_predictHitscan", "1", CVAR_ARCHIVE},
     {&cg_q3aMaxPackets, "cl_maxpackets", "125", 0},
     {&cg_q3aTimeNudge, "cl_timeNudge", "0", 0},
     {&cg_freezeGetDstatus, "cg_freezeGetDstatus", "0", CVAR_ARCHIVE},
@@ -1096,6 +1098,7 @@ void CG_RegisterCvars(void) {
     }
 
 #ifdef CGAME_Q3A
+    trap_Cvar_Register(NULL, "cg_q3aPredictionFlags", "", CVAR_TEMP | CVAR_ROM);
     trap_Cvar_Register(NULL, "cg_q3aStatsRejected", "", CVAR_TEMP | CVAR_ROM);
 #endif
     trap_Cvar_Register(NULL, "cg_version", "1069 win-x86 May 25 2016 15:18:10", CVAR_ROM);
@@ -3847,6 +3850,7 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
 
 void CG_Shutdown(void) {
 #ifdef CGAME_Q3A
+    trap_Cvar_Set("cg_q3aPredictionFlags", "");
     trap_Cvar_Set("cl_ospText", "0");
 #endif
     trap_Cvar_Set("cg_weaponAvailability", "0");

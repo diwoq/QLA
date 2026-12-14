@@ -1210,6 +1210,9 @@ static void CG_LightningBolt(centity_t* cent, vec3_t origin) {
         return;
     }
 
+#ifdef CGAME_Q3A
+    CG_Q3AShotTrace(&trace, muzzlePoint, endPoint, cent->currentState.number, WP_LIGHTNING, qfalse, NULL, 0);
+#else
     if (cgs.playerCylinders) {
         CG_CapsuleTrace(&trace, muzzlePoint, vec3_origin, vec3_origin, endPoint,
                         cent->currentState.number, (cgs.customSettings & 0x2000000) ? CONTENTS_SOLID : MASK_SHOT);
@@ -1217,6 +1220,7 @@ static void CG_LightningBolt(centity_t* cent, vec3_t origin) {
         CG_Trace(&trace, muzzlePoint, vec3_origin, vec3_origin, endPoint,
                  cent->currentState.number, (cgs.customSettings & 0x2000000) ? CONTENTS_SOLID : MASK_SHOT);
     }
+#endif
 
     VectorCopy(trace.endpos, beam.oldorigin);
 
@@ -2442,15 +2446,23 @@ void CG_MissileHitWall_DmgThrough(vec3_t origin, vec3_t dir, int weapon) {
     CG_MissileHitWall(weapon, 0, origin, dir, IMPACTSOUND_DEFAULT);
 }
 
-static void CG_ShotgunPellet(vec3_t start, vec3_t end, int skipNum) {
+static void CG_ShotgunPellet(vec3_t start, vec3_t end, int skipNum, int* pellets) {
     trace_t tr;
     int sourceContentType, destContentType;
 
+#ifdef CGAME_Q3A
+    CG_Q3AShotTrace(&tr, start, end, skipNum, WP_SHOTGUN, pellets != NULL, NULL, 0);
+    if (pellets && tr.entityNum >= 0 && tr.entityNum < MAX_CLIENTS && !(tr.surfaceFlags & SURF_NOIMPACT)) {
+        pellets[tr.entityNum]++;
+    }
+#else
+    (void)pellets;
     if (cgs.playerCylinders) {
         CG_CapsuleTrace(&tr, start, NULL, NULL, end, skipNum, MASK_SHOT);
     } else {
         CG_Trace(&tr, start, NULL, NULL, end, skipNum, MASK_SHOT);
     }
+#endif
 
     sourceContentType = CG_PointContents(start, 0);
     destContentType = CG_PointContents(tr.endpos, 0);
@@ -2489,7 +2501,7 @@ static void CG_ShotgunPellet(vec3_t start, vec3_t end, int skipNum) {
     }
 }
 
-static void CG_ShotgunPattern(vec3_t origin, vec3_t origin2, int seed, int otherEntNum) {
+static void CG_ShotgunPattern(vec3_t origin, vec3_t origin2, int seed, int otherEntNum, int* pellets) {
     int i;
     float r, u;
     int count = DEFAULT_SHOTGUN_COUNT;
@@ -2564,15 +2576,15 @@ static void CG_ShotgunPattern(vec3_t origin, vec3_t origin2, int seed, int other
         VectorMA(end, r, right, end);
         VectorMA(end, u, up, end);
 
-        CG_ShotgunPellet(origin, end, otherEntNum);
+        CG_ShotgunPellet(origin, end, otherEntNum, pellets);
     }
 }
 
-void CG_ShotgunFire(entityState_t* es) {
+static void CG_ShotgunEffects(entityState_t* es, int* pellets) {
     vec3_t v;
     int contents;
 
-    CG_ShotgunPattern(es->pos.trBase, es->origin2, es->eventParm, es->otherEntityNum);
+    CG_ShotgunPattern(es->pos.trBase, es->origin2, es->eventParm, es->otherEntityNum, pellets);
     if (cg_smoke_SG.integer) {
         contents = CG_PointContents(es->pos.trBase, 0);
         if (!(contents & CONTENTS_WATER) && cgs.glconfig.hardwareType != GLHW_RAGEPRO) {
@@ -2584,6 +2596,22 @@ void CG_ShotgunFire(entityState_t* es) {
         }
     }
 }
+
+void CG_ShotgunFire(entityState_t* es) {
+    CG_ShotgunEffects(es, NULL);
+}
+
+#ifdef CGAME_Q3A
+void CG_Q3APredictShotgun(vec3_t start, vec3_t dir, int seed, int client, int* pellets) {
+    entityState_t es;
+    memset(&es, 0, sizeof(es));
+    VectorCopy(start, es.pos.trBase);
+    VectorCopy(dir, es.origin2);
+    es.otherEntityNum = client;
+    es.eventParm = seed;
+    CG_ShotgunEffects(&es, pellets);
+}
+#endif
 
 void CG_ShotgunKillEffect(centity_t* cent) {
     int i, count;

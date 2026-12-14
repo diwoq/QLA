@@ -1039,6 +1039,7 @@ void CG_ParseServerinfo(void) {
     cgs.gametype = atoi(Info_ValueForKey(info, "g_gametype"));
 #ifdef CGAME_Q3A
     CG_ParseQ3APhysics();
+    CG_Q3AParseWeaponPrediction();
     cgs.q3aOspUserInfo = CG_Q3ASupportsOSPUserInfo(info);
     if (!cgs.q3aOspUserInfo) {
         cgs.q3aOspSent[0] = 0;
@@ -1471,6 +1472,10 @@ static void CG_ConfigStringModified(void) {
     if (num == Q3A_CS_OSP_FREEZE || num == Q3A_CS_UNFREEZE_RED_ALIVE ||
         num == Q3A_CS_UNFREEZE_BLUE_ALIVE) {
         CG_ParseQ3ATeamScores();
+        return;
+    }
+    if (num == Q3A_CS_PREDICT || num == Q3A_CS_HITBOX) {
+        CG_Q3AParseWeaponPrediction();
         return;
     }
     if (num == Q3A_CS_OSP_MODE || num == Q3A_CS_MOVEMENT_LOCK || num == Q3A_CS_OSP_PMOVE_FIXED) {
@@ -1972,6 +1977,7 @@ void CG_VoiceChatLocal(int clientNum, const char* cmd) {
 
 static void CG_MapRestart(void) {
 #ifdef CGAME_Q3A
+    CG_Q3AResetWeaponPrediction();
     cgs.q3aOspSent[0] = 0;
     cgs.q3aDstatusReceivedTime = 0;
     cgs.q3aDstatusNextRequest = 0;

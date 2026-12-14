@@ -253,6 +253,8 @@ typedef enum {
 #define Q3A_GT_OSP_CLAN_ARENA 5
 #define Q3A_CS_OSP_PMOVE_FIXED 809
 #define Q3A_CS_OSP_FREEZE 873
+#define Q3A_CS_PREDICT 910
+#define Q3A_CS_HITBOX 911
 #define Q3A_CS_MOVEMENT_LOCK 912
 #define Q3A_OSP_PROMODE 1
 #define Q3A_OSP_CQ3 2

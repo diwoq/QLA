@@ -591,6 +591,7 @@
     <ClCompile Include="..\..\code\game\bg_slidemove_q3a.c" />
     <ClCompile Include="..\..\code\game\bg_promode_q3a.c" />
     <ClCompile Include="..\..\code\cgame\cg_predict_q3a.c" />
+    <ClCompile Include="..\..\code\cgame\cg_unlagged_q3a.c" />
   </ItemGroup>
   <ItemDefinitionGroup Condition="'$(BuildQ3ACgame)' == 'true'">
     <ClCompile>

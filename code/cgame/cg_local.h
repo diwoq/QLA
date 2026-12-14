@@ -2276,6 +2276,25 @@ extern vmCvar_t cg_smoothClients;
 void CG_Q3ARequestFreezeStatus(void);
 void CG_Q3ARequestScoreStats(void);
 void CG_Q3AUpdateOSPUserInfo(void);
+extern vmCvar_t cg_predictMissiles, cg_predictHitscan;
+void CG_Q3AParseWeaponPrediction(void);
+void CG_Q3AResetWeaponPrediction(void);
+void CG_Q3ARecordFire(int before, const playerState_t* ps);
+void CG_Q3APredictFire(int sequence);
+void CG_Q3ASaveShotPoses(void);
+void CG_Q3AAddPredictedMissiles(void);
+qboolean CG_Q3ABoltOffset(const centity_t* cent, vec3_t offset);
+qboolean CG_Q3AHideBolt(const centity_t* cent);
+void CG_Q3APredictShotgun(vec3_t start, vec3_t dir, int seed, int client, int* pellets);
+void CG_Q3AHitSound(int damage);
+int CG_Q3AConfirmHits(int count, qboolean damage, qboolean plum);
+qboolean CG_Q3AConsumeImpact(int weapon, int shooter, const vec3_t point);
+float CG_Q3AShotWidth(int weapon);
+void CG_Q3AShotBounds(const centity_t* cent, vec3_t origin, vec3_t mins, vec3_t maxs, qboolean predicted);
+qboolean CG_Q3ARefineShot(trace_t* tr, const vec3_t start, const vec3_t end, const vec3_t origin,
+                          const vec3_t mins, const vec3_t maxs, float width);
+void CG_Q3AShotTrace(trace_t* tr, const vec3_t start, const vec3_t end, int skip, int weapon,
+                     qboolean predicted, const int* ignored, int count);
 #endif
 int CG_ScoreboardGameType(void);
 #ifdef CGAME_Q3A

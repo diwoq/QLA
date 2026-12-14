@@ -141,6 +141,7 @@ static struct {
     int crosshairPreviewRow;
     int selectFocus;
     qboolean fromIngame;
+    int q3aPredictionFlags; // -1 outside cgame_q3a, otherwise the server's CS 910 bits
 } st;
 
 static const vec4_t strBlack80 = {0.0f, 0.0f, 0.0f, 0.8f};
@@ -532,6 +533,8 @@ static qboolean ST_RowShown(int i) {
         return qtrue;
     }
     switch (stCvars[i].only) {
+        case ST_ONLY_Q3A:
+            return st.q3aPredictionFlags >= 0;
         case ST_ONLY_PLUMSTACK:
             return (int)trap_Cvar_VariableValue("cg_damagePlumStack") != 0;
         case ST_ONLY_PLUMCUSTOM:
@@ -773,6 +776,15 @@ static void ST_Layout(void) {
     int n[2];
     float pairTop = -1, pairH = 0;
     int i;
+
+    if (st.tab == ST_TAB_WEAPONS) {
+        char flags[16];
+        st.q3aPredictionFlags = -1;
+        if (st.fromIngame && trap_Cvar_VariableValue(Q3A_ASSETS_CVAR)) {
+            trap_Cvar_VariableStringBuffer("cg_q3aPredictionFlags", flags, sizeof(flags));
+            if (flags[0]) st.q3aPredictionFlags = atoi(flags);
+        }
+    }
 
     st.colW = SM_Percent(inner, 48.0f);
     st.crosshairPreviewRow = -1;
@@ -2129,6 +2141,7 @@ static void ST_DrawTip(void) {
     float pad = SM_Len(10.0f), edge = SM_LenBorder(1.0f);
     float x, y, w, h;
     const char* tip;
+    char predictionTip[256];
 
     if (stTipRow != stTipShownRow) {
         stTipShownRow = stTipRow;
@@ -2138,6 +2151,15 @@ static void ST_DrawTip(void) {
         return;
     }
     tip = stCvars[stTipRow].tip;
+    if (stCvars[stTipRow].only == ST_ONLY_Q3A) {
+        const char* name = stCvars[stTipRow].cvar;
+        int bit = !Q_stricmp(name, "cg_predictMissiles") ? 1 : !Q_stricmp(name, "cg_predictHitscan") ? 2 : 0;
+        if (bit) {
+            Com_sprintf(predictionTip, sizeof(predictionTip), "%s %s", tip,
+                        (st.q3aPredictionFlags & bit) ? "Supported on this server." : "Unavailable on this server.");
+            tip = predictionTip;
+        }
+    }
     w = stTipW;
     lines = SM_Wrap(FONT_SANS, 15, tip, w - 2 * pad, starts, lens);
     if (lines <= 0) {

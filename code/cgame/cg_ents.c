@@ -917,6 +917,9 @@ void CG_ProjectileLeadOffset(const centity_t* cent, vec3_t offset) {
 
     VectorClear(offset);
 
+#ifdef CGAME_Q3A
+    if (CG_Q3ABoltOffset(cent, offset)) return;
+#endif
     if (cent->currentState.pos.trTime != cent->leadTrTime) {
         return;
     }
@@ -949,6 +952,9 @@ static void CG_Missile(centity_t* cent) {
         s1->weapon = 0;
     }
     weapon = &cg_weapons[s1->weapon];
+#ifdef CGAME_Q3A
+    if (CG_Q3AHideBolt(cent)) return;
+#endif
 
     VectorCopy(s1->angles, cent->lerpAngles);
 
