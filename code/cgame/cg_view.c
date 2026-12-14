@@ -1118,7 +1118,36 @@ static void CG_AutoAction(void) {
                                now.tm_min, now.tm_sec));
 }
 
-void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPlayback) {
+#ifdef CGAME_Q3A
+static int CG_Q3AAutoHop(void) {
+    const playerState_t *ps = &cg.predictedPlayerState;
+    vec3_t point;
+
+    if (!cg_autoHop.integer || cg.demoPlayback || ps->clientNum != cg.clientNum ||
+        ps->pm_type != PM_NORMAL || ps->stats[STAT_HEALTH] <= 0) {
+        return 0;
+    }
+
+    // OSP2-BE releases until prediction clears JUMP_HELD. Without prediction
+    // the server flag arrives too late, so alternate on successive frames.
+    if (cg_nopredict.integer || cgs.q3aSynchronousClients) {
+        if (cg.clientFrame & 1) return 0;
+    } else if (!(ps->pm_flags & PMF_JUMP_HELD)) {
+        return 0;
+    }
+
+    // Keep swimming upwards at waterlevel >= 2 (PM_SetWaterLevel).
+    VectorCopy(ps->origin, point);
+    point[2] += MINS_Z + 1;
+    if (CG_PointContents(point, -1) & MASK_WATER) {
+        point[2] = ps->origin[2] + MINS_Z + (ps->viewheight - MINS_Z) / 2;
+        if (CG_PointContents(point, -1) & MASK_WATER) return 0;
+    }
+    return CG_FRAME_RELEASE_MOVEUP;
+}
+#endif
+
+int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPlayback) {
     if (demoPlayback && (serverTime < cg.time || serverTime - cg.time > 1000)) {
         cg.seekSettling = qtrue;
         cg.joinMenuCloseTime = serverTime;
@@ -1134,7 +1163,7 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
 
     if (cg.infoScreenText[0] != 0) {
         CG_DrawInformation();
-        return;
+        return 0;
     }
 
     trap_S_ClearLoopingSounds(qfalse);
@@ -1148,7 +1177,7 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
 
     if (!cg.snap || (cg.snap->snapFlags & SNAPFLAG_NOT_ACTIVE)) {
         CG_DrawInformation();
-        return;
+        return 0;
     }
 
 #ifdef CGAME_Q3A
@@ -1269,4 +1298,9 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
     if (cg_stats.integer) {
         CG_Printf("cg.clientFrame:%i\n", cg.clientFrame);
     }
+#ifdef CGAME_Q3A
+    return CG_Q3AAutoHop();
+#else
+    return 0;
+#endif
 }

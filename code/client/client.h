@@ -102,6 +102,7 @@ typedef struct {
     int cgameUserCmdValue;
     int cgameUserCmdWeaponPrimary;
     int cgameUserCmdFov;
+    qboolean cgameReleaseMoveUp;
     float cgameSensitivity;
 
     usercmd_t cmds[CMD_BACKUP];

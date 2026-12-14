@@ -186,6 +186,9 @@ typedef enum {
     CG_STREAMER_PUBLISH
 } cgameImport_t;
 
+// Q3A frame result for the next input sample. Legacy modules return zero.
+#define CG_FRAME_RELEASE_MOVEUP 1
+
 typedef enum {
     CG_INIT,
 
@@ -195,7 +198,7 @@ typedef enum {
 
     CG_CONSOLE_COMMAND,
 
-    CG_DRAW_ACTIVE_FRAME,
+    CG_DRAW_ACTIVE_FRAME, // Returns CG_FRAME_RELEASE_MOVEUP or zero.
 
     CG_CROSSHAIR_PLAYER,
 

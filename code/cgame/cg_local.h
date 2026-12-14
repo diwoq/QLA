@@ -1971,7 +1971,7 @@ void CG_ResetAnnouncements(void);
 void CG_PlayFightSound(void);
 void CG_PlayCountdownSound(int count);
 
-void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPlayback);
+int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPlayback);
 void CG_CloseMenus(void);
 void CG_HideJoinMenu(void);
 void CG_UpdateJoinMenu(void);

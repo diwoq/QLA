@@ -413,6 +413,11 @@ void CL_KeyMove(usercmd_t* cmd) {
     }
 
     up += movespeed * CL_KeyState(&in_up);
+    // Consume the sample without releasing the physical key or masking crouch.
+    if (cl.cgameReleaseMoveUp) {
+        up = 0;
+        cmd->buttons &= ~BUTTON_JUMP;
+    }
     up -= movespeed * CL_KeyState(&in_down);
 
     forward += movespeed * CL_KeyState(&in_forward);
@@ -805,6 +810,10 @@ void CL_CreateNewCommands(void) {
     old_com_frameTime = com_frameTime;
 
     cmd = CL_CreateCmd();
+    if (cl.cgameReleaseMoveUp) {
+        cl_pendingButtons &= ~BUTTON_JUMP;
+        if (cl_pendingUp > 0) cl_pendingUp = 0;
+    }
     now = cmd.serverTime;
     credit = cl_cmdCredit + cls.realtime - cl_cmdRealtime;
     cl_cmdRealtime = cls.realtime;

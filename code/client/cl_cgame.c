@@ -337,6 +337,7 @@ void CL_ShutdownCGame(void) {
     if (!cgvm) {
         return;
     }
+    cl.cgameReleaseMoveUp = qfalse;
     VM_Call(cgvm, CG_SHUTDOWN);
     VM_Free(cgvm);
     cgvm = NULL;
@@ -900,7 +901,9 @@ qboolean CL_GameCommand(void) {
 }
 
 void CL_CGameRendering(stereoFrame_t stereo) {
-    VM_Call(cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, stereo, clc.demoplaying, (int)(cl.serverTimeFraction * 1000.0f));
+    intptr_t result = VM_Call(cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, stereo, clc.demoplaying,
+                              (int)(cl.serverTimeFraction * 1000.0f));
+    cl.cgameReleaseMoveUp = (result == CG_FRAME_RELEASE_MOVEUP && CL_UsesQ3A());
     VM_Debug(0);
 }
 
