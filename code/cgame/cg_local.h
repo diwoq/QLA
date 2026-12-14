@@ -370,6 +370,7 @@ typedef struct {
 #ifdef CGAME_Q3A
 typedef struct {
     qboolean valid;
+    int bestWeapon;
     duelWeaponStats_t weapons[WP_GRAPPLING_HOOK + 1];
     int kills, deaths;
     int damageGiven, damageReceived;

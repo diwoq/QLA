@@ -458,6 +458,58 @@ int CG_ScoreboardGameType(void) {
 }
 
 #ifdef CGAME_Q3A
+// OSP counts damage events (including each pellet and splash victim), but
+// xstats1 reports only total damage. Split the remainder by nominal damage.
+static int CG_Q3AGetBestWeapon(const q3aScoreStats_t* stats) {
+    int mode = cgs.q3aPhysics.ospMode;
+    int team = cgs.gametype == GT_TEAM || cgs.q3aClanArena;
+    int base[WP_BFG + 1] = {0};
+    int fixed = 0, splash = 0, best = WP_NONE, mostKills = WP_NONE, i;
+    long long bestDamage = 0;
+
+    if (stats->damageGiven <= 0) return WP_NONE;
+
+    base[WP_GAUNTLET] = 50;
+    base[WP_MACHINEGUN] = team ? 5 : 7;
+    if (mode & Q3A_OSP_PROMODE) {
+        base[WP_MACHINEGUN] = 5;
+    } else if (mode & Q3A_OSP_CQ3) {
+        base[WP_MACHINEGUN] = team ? 4 : (cgs.gametype == GT_CTF ? 7 : 5);
+    }
+    base[WP_SHOTGUN] = (mode & (Q3A_OSP_PROMODE | Q3A_OSP_CQ3 | Q3A_OSP_CPMA)) ? 6 : 10;
+    base[WP_LIGHTNING] = 8;
+    base[WP_RAILGUN] = 100;
+    base[WP_GRENADE_LAUNCHER] = base[WP_ROCKET_LAUNCHER] = base[WP_BFG] = 100;
+    base[WP_PLASMAGUN] = (mode & Q3A_OSP_PROMODE) ? 15 : 20;
+
+    for (i = WP_GAUNTLET; i <= WP_BFG; i++) {
+        base[i] *= stats->weapons[i].hits;
+        if (i == WP_GRENADE_LAUNCHER || i == WP_ROCKET_LAUNCHER || i == WP_PLASMAGUN || i == WP_BFG) {
+            splash += base[i];
+        } else {
+            fixed += base[i];
+        }
+    }
+
+    // Compare scaled integers to retain fractional shares and break ties by lower ID.
+    for (i = WP_GAUNTLET; i <= WP_BFG; i++) {
+        long long damage = base[i];
+        if (splash && stats->damageGiven > fixed) {
+            if (i == WP_GRENADE_LAUNCHER || i == WP_ROCKET_LAUNCHER || i == WP_PLASMAGUN || i == WP_BFG) {
+                damage *= stats->damageGiven - fixed;
+            } else {
+                damage *= splash;
+            }
+        }
+        if (damage > bestDamage) {
+            bestDamage = damage;
+            best = i;
+        }
+        if (stats->weapons[i].kills > stats->weapons[mostKills].kills) mostKills = i;
+    }
+    return best != WP_NONE ? best : mostKills;
+}
+
 static void CG_Q3AUpdateScoreStats(void) {
     int i, duelCount = 0;
 
@@ -471,6 +523,8 @@ static void CG_Q3AUpdateScoreStats(void) {
         score_t* score = &cg.scores[i];
         const q3aScoreStats_t* stats = &cgs.q3aScoreStats[score->client];
 
+        score->bestWeapon = stats->bestWeapon;
+        score->bestWeaponAccuracy = stats->weapons[score->bestWeapon].accuracy;
         score->damageDone = stats->damageGiven;
         score->damageReceived = stats->damageReceived;
         score->frags = stats->kills;
@@ -487,6 +541,7 @@ static void CG_Q3AUpdateScoreStats(void) {
             duel->awardExcellent = score->excellentCount;
             duel->awardImpressive = score->impressiveCount;
             duel->awardHumiliation = score->guantletCount;
+            duel->bestWeapon = score->bestWeapon;
             duel->kills = stats->kills;
             duel->deaths = stats->deaths;
             duel->damage = stats->damageGiven;
@@ -569,6 +624,7 @@ static void CG_ParseQ3AXStats(void) {
     }
 
     stats.valid = qtrue;
+    stats.bestWeapon = CG_Q3AGetBestWeapon(&stats);
     cgs.q3aScoreStats[client] = stats;
     cgs.q3aStatsDeadline = 0;
     cgs.q3aStatsTimeouts = 0;
