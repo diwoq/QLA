@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define PRODUCT_NAME            "qla"
 #define BASEGAME                "baseqz"
 #define BASEGAME_DIR            "baseq3"
+#define Q3A_REQUESTED_SNAPS     125
 #define Q3A_ASSETS_CVAR         "cl_q3aAssets"
 #define CLIENT_WINDOW_TITLE     "QLA"
 #define HOMEPATH_NAME_UNIX      ".ioquakelive"

@@ -618,12 +618,16 @@ typedef struct {
 } cvarTable_t;
 
 #ifdef CGAME_Q3A
+vmCvar_t cg_q3aMaxPackets;
+vmCvar_t cg_q3aTimeNudge;
 vmCvar_t cg_freezeGetDstatus;
 vmCvar_t cg_smoothClients;
 #endif
 
 static cvarTable_t cvarTable[] = {
 #ifdef CGAME_Q3A
+    {&cg_q3aMaxPackets, "cl_maxpackets", "125", 0},
+    {&cg_q3aTimeNudge, "cl_timeNudge", "0", 0},
     {&cg_freezeGetDstatus, "cg_freezeGetDstatus", "0", CVAR_ARCHIVE},
     {&cg_smoothClients, "cg_smoothClients", "0", CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
 #endif

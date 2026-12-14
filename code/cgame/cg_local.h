@@ -1420,6 +1420,10 @@ typedef struct {
     int q3aDstatusNextRequest;
     qboolean q3aClanArena;
     q3aPhysics_t q3aPhysics;
+    qboolean q3aOspUserInfo;
+    char q3aOspSent[64];
+    char q3aOspPending[64];
+    int q3aOspUpdateTime;
     qboolean q3aSynchronousClients;
 #endif
     int fraglimit;
@@ -2265,10 +2269,13 @@ void CG_InitColorWheel(void);
 
 void CG_ExecuteNewServerCommands(int latestSequence);
 #ifdef CGAME_Q3A
+extern vmCvar_t cg_q3aMaxPackets;
+extern vmCvar_t cg_q3aTimeNudge;
 extern vmCvar_t cg_freezeGetDstatus;
 extern vmCvar_t cg_smoothClients;
 void CG_Q3ARequestFreezeStatus(void);
 void CG_Q3ARequestScoreStats(void);
+void CG_Q3AUpdateOSPUserInfo(void);
 #endif
 int CG_ScoreboardGameType(void);
 #ifdef CGAME_Q3A

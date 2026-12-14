@@ -2750,6 +2750,7 @@ static void CL_Q3AUserinfo(char info[MAX_INFO_STRING]) {
     if (*guid && !*Info_ValueForKey(info, "cl_guid")) {
         Com_Error(ERR_DROP, "Q3A userinfo is too long to include cl_guid.");
     }
+    Info_SetValueForKey(info, "snaps", XSTRING(Q3A_REQUESTED_SNAPS));
     Info_SetValueForKey(info, "osp_client", Cvar_VariableString("osp_client"));
     clc.q3aSentDamagePlums = CL_Q3ADamagePlumsEnabled();
     clc.q3aSentDamagePlumsWeapons = Cvar_VariableIntegerValue("cg_damagePlumsWeapons");

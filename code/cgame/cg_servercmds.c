@@ -672,6 +672,48 @@ static void CG_Q3ACheckStatsRejection(const char* message) {
     }
 }
 
+static qboolean CG_Q3ASupportsOSPUserInfo(const char* info) {
+    const char* version = Info_ValueForKey(info, "gameversion");
+
+    // osp_gamename 0 advertises baseq3 while keeping the OSP version.
+    return !Q_stristr(version, "OSP Tourney") &&
+           (!Q_stricmpn(version, "OSP v1", 6) || !Q_stricmp(Info_ValueForKey(info, "gamename"), "osp"));
+}
+
+void CG_Q3AUpdateOSPUserInfo(void) {
+    char args[64];
+    int flags, maxPackets;
+
+    if (!cgs.q3aOspUserInfo || cg.demoPlayback) {
+        return;
+    }
+
+    flags = (cg_followPowerup.integer ? 1 : 0) | (cg_followKiller.integer ? 2 : 0);
+    maxPackets = cg_q3aMaxPackets.integer > 0 ? cg_q3aMaxPackets.integer : 125;
+    // maxpackets, snaps, timeNudge, custom locations, follow flags, autoAction, JPEG
+    Com_sprintf(args, sizeof(args), "%d %d %d 0 %d 0 1", maxPackets, Q3A_REQUESTED_SNAPS,
+                cg_q3aTimeNudge.integer, flags);
+
+    if (cgs.q3aOspSent[0]) {
+        if (!strcmp(args, cgs.q3aOspSent)) {
+            cgs.q3aOspPending[0] = 0;
+            return;
+        }
+        if (strcmp(args, cgs.q3aOspPending)) {
+            Q_strncpyz(cgs.q3aOspPending, args, sizeof(cgs.q3aOspPending));
+            cgs.q3aOspUpdateTime = cg.time + 1200;
+            return;
+        }
+        if (cg.time < cgs.q3aOspUpdateTime) {
+            return;
+        }
+    }
+
+    trap_SendClientCommand(va("%s %s\n", cgs.q3aOspSent[0] ? "uinfo" : "uvinfo", args));
+    Q_strncpyz(cgs.q3aOspSent, args, sizeof(cgs.q3aOspSent));
+    cgs.q3aOspPending[0] = 0;
+}
+
 void CG_Q3ARequestScoreStats(void) {
     const qboolean intermission = cg.snap->ps.pm_type == PM_INTERMISSION;
     const qboolean onscreen = cg.showScores || cg.scoreBoardShowing || intermission;
@@ -997,6 +1039,10 @@ void CG_ParseServerinfo(void) {
     cgs.gametype = atoi(Info_ValueForKey(info, "g_gametype"));
 #ifdef CGAME_Q3A
     CG_ParseQ3APhysics();
+    cgs.q3aOspUserInfo = CG_Q3ASupportsOSPUserInfo(info);
+    if (!cgs.q3aOspUserInfo) {
+        cgs.q3aOspSent[0] = 0;
+    }
     cgs.q3aClanArena = cgs.gametype == Q3A_GT_OSP_CLAN_ARENA;
     if (cgs.gametype == 4) {
         cgs.gametype = GT_CTF;
@@ -1926,6 +1972,7 @@ void CG_VoiceChatLocal(int clientNum, const char* cmd) {
 
 static void CG_MapRestart(void) {
 #ifdef CGAME_Q3A
+    cgs.q3aOspSent[0] = 0;
     cgs.q3aDstatusReceivedTime = 0;
     cgs.q3aDstatusNextRequest = 0;
     cgs.q3aStatsDeadline = cgs.q3aStatsNextRequest = cgs.q3aStatsTimeouts = 0;
@@ -2239,6 +2286,10 @@ static void CG_ServerCommand(void) {
     }
 
 #ifdef CGAME_Q3A
+    // uvinfo also requests the OSP multiview state. QLA has no multiview yet.
+    if (cgs.q3aOspUserInfo && (!strcmp(cmd, "viewlist") || !strcmp(cmd, "viewactive"))) {
+        return;
+    }
     if (!strcmp(cmd, "xstats1")) {
         CG_ParseQ3AXStats();
         return;

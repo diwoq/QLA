@@ -1181,6 +1181,7 @@ int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPl
     }
 
 #ifdef CGAME_Q3A
+    CG_Q3AUpdateOSPUserInfo();
     CG_Q3ARequestFreezeStatus();
 #endif
 
