@@ -423,7 +423,8 @@ static DWORD WINAPI Sys_ThreadEntry(LPVOID parameter) {
     return 0;
 }
 
-static qboolean Sys_WebFetchFile(const char* url, const char* ospath, int maxBytes, qboolean download) {
+static qboolean Sys_WebFetchFile(const char* url, const char* ospath, int maxBytes, qboolean download,
+                                 webDownloadProgress_t progress, void* context) {
     wchar_t wideUrl[2048];
     wchar_t host[256];
     wchar_t path[1536];
@@ -434,7 +435,7 @@ static qboolean Sys_WebFetchFile(const char* url, const char* ospath, int maxByt
     FILE* out = NULL;
     DWORD status = 0;
     DWORD statusSize = sizeof(status);
-    DWORD available, read;
+    DWORD available, read, contentLength = 0;
     char buffer[16384];
     int total = 0;
     qboolean ok = qfalse;
@@ -507,6 +508,14 @@ static qboolean Sys_WebFetchFile(const char* url, const char* ospath, int maxByt
         goto done;
     }
 
+    if (progress) {
+        DWORD lengthSize = sizeof(contentLength);
+        if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &contentLength, &lengthSize, WINHTTP_NO_HEADER_INDEX) ||
+            contentLength > (DWORD)maxBytes) {
+            contentLength = 0;
+        }
+    }
     out = Sys_FOpen(ospath, "wb");
     if (!out) {
         goto done;
@@ -533,6 +542,9 @@ static qboolean Sys_WebFetchFile(const char* url, const char* ospath, int maxByt
                 goto done;
             }
             total += (int)read;
+            if (progress) {
+                progress(context, total, (int)contentLength);
+            }
             available -= read;
         }
     }
@@ -560,11 +572,12 @@ done:
 }
 
 qboolean Sys_WebFetch(const char* url, const char* ospath, int maxBytes) {
-    return Sys_WebFetchFile(url, ospath, maxBytes, qfalse);
+    return Sys_WebFetchFile(url, ospath, maxBytes, qfalse, NULL, NULL);
 }
 
-qboolean Sys_WebFetchDownload(const char* url, const char* ospath, int maxBytes) {
-    return Sys_WebFetchFile(url, ospath, maxBytes, qtrue);
+qboolean Sys_WebFetchDownload(const char* url, const char* ospath, int maxBytes,
+                              webDownloadProgress_t progress, void* context) {
+    return Sys_WebFetchFile(url, ospath, maxBytes, qtrue, progress, context);
 }
 
 typedef struct {

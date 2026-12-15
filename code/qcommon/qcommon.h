@@ -856,7 +856,9 @@ qboolean Sys_SleepMicroseconds(int64_t usec);
 
 qboolean Sys_WebFetch(const char* url, const char* ospath, int maxBytes);
 #ifdef _WIN32
-qboolean Sys_WebFetchDownload(const char* url, const char* ospath, int maxBytes);
+typedef void (*webDownloadProgress_t)(void* context, int received, int total);
+qboolean Sys_WebFetchDownload(const char* url, const char* ospath, int maxBytes,
+                              webDownloadProgress_t progress, void* context);
 #endif
 
 void* Sys_ThreadCreate(void (*function)(void*), void* argument);

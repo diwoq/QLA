@@ -961,6 +961,12 @@ intptr_t CL_UISystemCalls(intptr_t* args) {
             const char* id = VMA(1);
             uint64_t* out = VMA(2);
 
+            // The connect screen uses this query for both download transports.
+            if (CL_UsesQ3A() && clc.q3aDownloadCount) {
+                out[0] = clc.downloadCount;
+                out[1] = clc.downloadSize;
+                return qtrue;
+            }
             return Steam_WorkshopProgress(id[0] ? strtoull(id, NULL, 10) : 0, &out[0], &out[1]);
         }
 

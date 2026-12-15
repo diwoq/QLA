@@ -2346,7 +2346,7 @@ static void CL_Q3ADownloadTempName(void) {
 
 #ifdef _WIN32
 typedef struct {
-    SDL_AtomicInt state;
+    SDL_AtomicInt state, received, total;
     char url[MAX_CVAR_VALUE_STRING + MAX_QPATH + 2];
     char path[MAX_OSPATH * 2];
 } q3aHttpJob_t;
@@ -2354,9 +2354,16 @@ typedef struct {
 enum { Q3A_HTTP_PENDING, Q3A_HTTP_OK, Q3A_HTTP_FAILED, Q3A_HTTP_CANCELLED };
 static q3aHttpJob_t* cl_q3aHttpJob;
 
+static void CL_Q3AHttpProgress(void* data, int received, int total) {
+    q3aHttpJob_t* job = data;
+    SDL_SetAtomicInt(&job->total, total);
+    SDL_SetAtomicInt(&job->received, received);
+}
+
 static int SDLCALL CL_Q3AHttpThread(void* data) {
     q3aHttpJob_t* job = data;
-    int state = Sys_WebFetchDownload(job->url, job->path, Q3A_MAX_DOWNLOAD_BYTES) ? Q3A_HTTP_OK : Q3A_HTTP_FAILED;
+    int state = Sys_WebFetchDownload(job->url, job->path, Q3A_MAX_DOWNLOAD_BYTES,
+                                     CL_Q3AHttpProgress, job) ? Q3A_HTTP_OK : Q3A_HTTP_FAILED;
 
     if (!SDL_CompareAndSwapAtomicInt(&job->state, Q3A_HTTP_PENDING, state)) {
         remove(job->path);
@@ -2410,7 +2417,18 @@ static void CL_PollQ3AHttp(void) {
     q3aHttpJob_t* job = cl_q3aHttpJob;
     int state;
 
-    if (!job || (state = SDL_GetAtomicInt(&job->state)) == Q3A_HTTP_PENDING) {
+    if (!job) {
+        return;
+    }
+    state = SDL_GetAtomicInt(&job->state);
+    if (state == Q3A_HTTP_PENDING) {
+        int received = SDL_GetAtomicInt(&job->received);
+        if (received != clc.downloadCount) {
+            clc.downloadCount = received;
+            clc.downloadSize = SDL_GetAtomicInt(&job->total);
+            Cvar_SetValue("cl_downloadCount", clc.downloadCount);
+            Cvar_SetValue("cl_downloadSize", clc.downloadSize);
+        }
         return;
     }
     cl_q3aHttpJob = NULL;
@@ -2457,6 +2475,7 @@ static void CL_StartQ3ADownload(qboolean allowHttp) {
     char path[MAX_OSPATH];
 
     CL_Q3ADownloadPath(pak->checksum, path, sizeof(path));
+    clc.downloadCount = clc.downloadSize = 0;
     clc.q3aDownloadCommand = 0;
     Q_strncpyz(clc.downloadName, path, sizeof(clc.downloadName));
 #ifdef _WIN32
@@ -2490,6 +2509,9 @@ qboolean CL_InitQ3ADownloads(void) {
         return qfalse;
     }
     clc.state = CA_CONNECTED;
+    // CL_ParseGamestate shut down the renderer and UI before restarting the
+    // filesystem. Restore the connect screen while waiting for the PK3s.
+    CL_FlushMemory();
     clc.q3aDownloadCount = count;
     clc.q3aDownloadIndex = 0;
     CL_StartQ3ADownload(qtrue);
