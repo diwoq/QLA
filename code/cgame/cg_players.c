@@ -2167,6 +2167,16 @@ static void Color_UnpackScale(refEntity_t* ent, int packed, int scale) {
     ent->shaderRGBA[3] = packed & 0xff;
 }
 
+static qboolean CG_IsDeadOrFrozen(const entityState_t* state) {
+#ifdef CGAME_Q3A
+    // OSP ice bodies can have neither EF_DEAD nor the QL freeze bit.
+    if (CG_Q3AFrozenBodyOwner(state) >= 0) {
+        return qtrue;
+    }
+#endif
+    return (state->eFlags & EF_DEAD) || (state->powerups & (1 << PW_FREEZE));
+}
+
 static qboolean CG_PlayerTeamSkins(centity_t* cent, refEntity_t* legs, refEntity_t* torso, refEntity_t* head) {
     int viewerTeam;
     int playerTeam;
@@ -2201,8 +2211,7 @@ static qboolean CG_PlayerTeamSkins(centity_t* cent, refEntity_t* legs, refEntity
         scale = 2;
     }
 
-    if (cg_deadBodyDarken.integer && ((cent->currentState.eFlags & EF_DEAD) ||
-                                      (cent->currentState.powerups & (1 << PW_FREEZE)))) {
+    if (cg_deadBodyDarken.integer && CG_IsDeadOrFrozen(&cent->currentState)) {
         Color_UnpackScale(legs, cg_deadBodyColor.integer, scale);
         Color_UnpackScale(torso, cg_deadBodyColor.integer, scale);
         Color_UnpackScale(head, cg_deadBodyColor.integer, scale);
@@ -2527,8 +2536,7 @@ static void CG_AddEnemyOutline(const refEntity_t* part, const centity_t* cent, q
 
     level = cg_enemyOutline.integer;
     if (level <= 0 || !enemy || !part->hModel || cent->currentState.number == cg.snap->ps.clientNum ||
-        (cent->currentState.eFlags & EF_DEAD) ||
-        (cent->currentState.powerups & ((1 << PW_INVIS) | (1 << PW_FREEZE)))) {
+        CG_IsDeadOrFrozen(&cent->currentState) || (cent->currentState.powerups & (1 << PW_INVIS))) {
         return;
     }
     if (level > 3) {
