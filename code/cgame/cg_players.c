@@ -294,6 +294,27 @@ static void CG_CalcModelScale(clientInfo_t* ci) {
 #endif
 }
 
+#ifdef CGAME_Q3A
+// A missing portrait for the advertised skin must not invalidate a forced
+// model and populate the shared model cache with the fallback Sarge.
+static qhandle_t CG_Q3APlayerIcon(const clientInfo_t* ci) {
+    char path[MAX_QPATH];
+    qhandle_t icon;
+
+    Com_sprintf(path, sizeof(path), "models/players/%s/icon_%s.tga", ci->headModelName, ci->headSkinName);
+    icon = trap_R_RegisterShaderNoMip(path);
+    if (!icon && Q_stricmp(ci->headSkinName, "default")) {
+        Com_sprintf(path, sizeof(path), "models/players/%s/icon_default.tga", ci->headModelName);
+        icon = trap_R_RegisterShaderNoMip(path);
+    }
+    if (!icon && ci->forcedHeadModel[0] && Q_stricmp(ci->forcedHeadModel, ci->headModelName)) {
+        Com_sprintf(path, sizeof(path), "models/players/%s/icon_default.tga", ci->forcedHeadModel);
+        icon = trap_R_RegisterShaderNoMip(path);
+    }
+    return icon;
+}
+#endif
+
 static qboolean CG_RegisterClientModelname(clientInfo_t* ci, const char* modelName, const char* skinName, const char* headModelName, const char* headSkinName) {
     char filename[MAX_QPATH];
     const char* headName;
@@ -336,12 +357,16 @@ static qboolean CG_RegisterClientModelname(clientInfo_t* ci, const char* modelNa
         return qfalse;
     }
 
+#ifdef CGAME_Q3A
+    ci->modelIcon = CG_Q3APlayerIcon(ci);
+#else
     Com_sprintf(filename, sizeof(filename), "models/players/%s/icon_%s.tga", ci->headModelName, ci->headSkinName);
     ci->modelIcon = trap_R_RegisterShaderNoMip(filename);
     if (!ci->modelIcon) {
         Com_Printf("Failed to load icon file: %s\n", filename);
         return qfalse;
     }
+#endif
 
     if (!Q_stricmpn(modelName, "orbb", 4)) {
         ci->modelScale = 1.0f;
@@ -477,7 +502,9 @@ static void CG_CopyClientInfoModel(clientInfo_t* from, clientInfo_t* to) {
 static qboolean CG_ScanForExistingClientInfo(clientInfo_t* ci) {
     int i;
     clientInfo_t* match;
+#ifndef CGAME_Q3A
     char filename[MAX_QPATH];
+#endif
 
     for (i = 0; i < cgs.maxclients; i++) {
         match = &cgs.clientinfo[i];
@@ -495,8 +522,12 @@ static qboolean CG_ScanForExistingClientInfo(clientInfo_t* ci) {
 
         ci->deferred = qfalse;
         CG_CopyClientInfoModel(match, ci);
+#ifdef CGAME_Q3A
+        ci->modelIcon = CG_Q3APlayerIcon(ci);
+#else
         Com_sprintf(filename, sizeof(filename), "models/players/%s/icon_%s.tga", ci->headModelName, ci->headSkinName);
         ci->modelIcon = trap_R_RegisterShaderNoMip(filename);
+#endif
         return qtrue;
     }
 
