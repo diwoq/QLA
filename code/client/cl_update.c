@@ -37,8 +37,8 @@
 #define CL_VERIFIED_URL "https://gist.githubusercontent.com/foressssst/65861cb796e4d984cfd73b384e8c2098/raw/ioquakelive-verified.txt"
 #define CL_VERIFIED_MAX 64
 #define CL_VERIFIED_TEXT 8192
-#define CL_UPDATE_ZIP "ioquakelive-update.zip"
-#define CL_UPDATE_STAGE "ioquakelive-update"
+#define CL_UPDATE_ZIP "qla-update.zip"
+#define CL_UPDATE_STAGE "qla-update"
 #define CL_UPDATE_MAX_FILES 64
 
 #if defined(_WIN32) && defined(_M_ARM64)
@@ -273,7 +273,7 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
     if (!WinHttpCrackUrl(url, 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) {
         return qfalse;
     }
-    session = WinHttpOpen(L"ioquakelive", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+    session = WinHttpOpen(L"qla", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                           WINHTTP_NO_PROXY_BYPASS, 0);
     if (session) {
         WinHttpSetTimeouts(session, timeout, timeout, timeout, timeout);
@@ -363,7 +363,7 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
         easySetopt(curl, CLU_CURLOPT_CONNECTTIMEOUT, (long)(CL_UPDATE_TIMEOUT_MS / 1000));
         easySetopt(curl, CLU_CURLOPT_FOLLOWLOCATION, 1L);
         easySetopt(curl, CLU_CURLOPT_NOSIGNAL, 1L);
-        easySetopt(curl, CLU_CURLOPT_USERAGENT, "ioquakelive");
+        easySetopt(curl, CLU_CURLOPT_USERAGENT, "qla");
         if (easyPerform(curl) == 0 && easyGetinfo(curl, CLU_CURLINFO_RESPONSE_CODE, &code) == 0 && code == 200) {
             ok = qtrue;
         }
@@ -990,7 +990,7 @@ static void CL_UpdateNotice(void) {
     clUpdateNoticeServer = cl.serverId;
     Q_strncpyz(version, Cvar_VariableString("cl_updateVersion"), sizeof(version));
     Cmd_TokenizeString(va("updatenotice \"^5UPDATE:^7 %s %s is now available. Close the game to update through the launcher.\"",
-                          strstr(version, "-preview-") ? "Experimental build" : "ioquakezero", version));
+                          strstr(version, "-preview-") ? "Experimental build" : "QLA", version));
     CL_GameCommand();
 }
 
@@ -1234,6 +1234,10 @@ static qboolean CL_UpdateByLauncher(void) {
 }
 
 static void CL_OpenUpdate_f(void) {
+    if (!cl_checkUpdates->integer) {
+        Com_Printf("QLA updates are distributed separately.\n");
+        return;
+    }
     if (!CL_UpdateByLauncher() && clUpdateURL[0]) {
         CL_OpenURL(clUpdateURL);
     }
@@ -1245,7 +1249,7 @@ static void CL_UpdateDownload_f(void) {
     if (CL_UpdateGet(&clUpdateState) == CLU_RUNNING) {
         return;
     }
-    if (!clUpdateAsset[0] || !clUpdateDir[0] || state == CLD_FAILED) {
+    if (!cl_checkUpdates->integer || !clUpdateAsset[0] || !clUpdateDir[0] || state == CLD_FAILED) {
         CL_OpenUpdate_f();
         return;
     }
@@ -1490,7 +1494,7 @@ static void CL_UpdateDownloadFrame(void) {
         if (CL_UpdateExtract()) {
             CL_UpdateSet(&clDownloadState, CLD_READY);
             Cvar_Set("cl_updateStatus", "ready");
-            Com_Printf("The ioquakezero update is ready; it is installed when the game restarts.\n");
+            Com_Printf("The QLA update is ready; it is installed when the game restarts.\n");
         } else {
             CL_UpdateSet(&clDownloadState, CLD_FAILED);
             Cvar_Set("cl_updateStatus", "failed");
@@ -1501,7 +1505,7 @@ static void CL_UpdateDownloadFrame(void) {
         }
     } else if (state == CLD_FAILED && Q_stricmp(Cvar_VariableString("cl_updateStatus"), "failed")) {
         Cvar_Set("cl_updateStatus", "failed");
-        Com_Printf("The ioquakezero update could not be downloaded.\n");
+        Com_Printf("The QLA update could not be downloaded.\n");
     }
 }
 
@@ -1537,7 +1541,7 @@ void CL_UpdateFrame(void) {
     if (CL_UpdateCompare(version, PRODUCT_VERSION) <= 0) {
         Cvar_Set("cl_updateVersion", PRODUCT_VERSION);
         Cvar_Set("cl_updateStatus", "latest");
-        Com_Printf("ioquakezero is up to date (%s)\n", PRODUCT_VERSION);
+        Com_Printf("QLA is up to date (%s)\n", PRODUCT_VERSION);
         return;
     }
     if (Q_stricmp(Cvar_VariableString("cl_updateVersion"), version)) {
@@ -1547,5 +1551,5 @@ void CL_UpdateFrame(void) {
     Cvar_Set("cl_updateVersion", version);
     Cvar_Set("cl_updateStatus", "available");
     Cvar_Set("cl_updateAuto", clUpdateAsset[0] && clUpdateDir[0] ? "1" : "0");
-    Com_Printf("A new version of ioquakezero is available: %s\n%s\n", version, url);
+    Com_Printf("A new version of QLA is available: %s\n%s\n", version, url);
 }

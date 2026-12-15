@@ -1973,7 +1973,7 @@ void Com_ExecuteCfg(void) {
             Cbuf_ExecuteText(EXEC_NOW, "exec server.cfg\n");
             Cbuf_Execute();
         } else {
-            Cbuf_ExecuteText(EXEC_NOW, "exec ioquakelive_default.cfg\n");
+            Cbuf_ExecuteText(EXEC_NOW, "exec qla_default.cfg\n");
             Cbuf_Execute();
             if (!safe) {
                 readConfig = (qboolean)(FS_ReadFile(QZCONFIG_CFG, NULL) > 0);
@@ -2048,6 +2048,7 @@ void Com_Init(char* commandLine) {
 
     Com_Printf("%s (%s) - %s @ %s %s\n", CONSOLE_PRODUCT_VERSION, PRODUCT_GIT_HASH, PRODUCT_DATE, PRODUCT_TIME,
                PLATFORM_STRING);
+    Com_Printf(UPSTREAM_DESCRIPTION "\n", UPSTREAM_GIT_HASH);
 
     if (setjmp(abortframe)) {
         Sys_Error("Error during initialization");
@@ -2162,6 +2163,10 @@ void Com_Init(char* commandLine) {
 
     s = va("%s %s %s", FULL_PRODUCT_VERSION, PLATFORM_STRING, PRODUCT_DATE);
     com_version = Cvar_Get("version", s, CVAR_ROM | CVAR_SERVERINFO);
+    Cvar_Get("qla_version", PRODUCT_VERSION, CVAR_ROM);
+    Cvar_Get("qla_commit", PRODUCT_GIT_HASH, CVAR_ROM);
+    Cvar_Get("qla_upstreamVersion", UPSTREAM_VERSION, CVAR_ROM);
+    Cvar_Get("qla_upstreamCommit", UPSTREAM_GIT_HASH, CVAR_ROM);
     com_gamename = Cvar_Get("com_gamename", PRODUCT_NAME, CVAR_SERVERINFO | CVAR_INIT);
     com_protocol = Cvar_Get("com_protocol", va("%i", PROTOCOL_VERSION), CVAR_INIT);
     Cvar_Get("protocol", com_protocol->string, CVAR_SERVERINFO | CVAR_ROM);

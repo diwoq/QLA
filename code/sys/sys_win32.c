@@ -85,30 +85,6 @@ void Sys_SetFloatEnv(void) {
     _controlfp(FPUCW, FPUCWMASK);
 }
 
-#define HOMEPATH_UPSTREAM_NAME_WIN "quakelive"
-
-static void Sys_MoveUpstreamHomePath(const char* appData) {
-    char oldPath[MAX_OSPATH];
-    char newPath[MAX_OSPATH];
-    DWORD attributes;
-
-    Com_sprintf(oldPath, sizeof(oldPath), "%s%c%s", appData, PATH_SEP, HOMEPATH_UPSTREAM_NAME_WIN);
-    Com_sprintf(newPath, sizeof(newPath), "%s%c%s", appData, PATH_SEP, HOMEPATH_NAME_WIN);
-
-    if (GetFileAttributesA(newPath) != INVALID_FILE_ATTRIBUTES) {
-        return;
-    }
-    attributes = GetFileAttributesA(oldPath);
-    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        return;
-    }
-    if (MoveFileA(oldPath, newPath)) {
-        Com_Printf("Moved your data from %s to %s\n", oldPath, newPath);
-    } else {
-        Com_Printf("WARNING: couldn't move %s to %s (error %lu)\n", oldPath, newPath, GetLastError());
-    }
-}
-
 char* Sys_DefaultHomePath(void) {
     TCHAR szPath[MAX_PATH];
     FARPROC qSHGetFolderPath;
@@ -139,7 +115,6 @@ char* Sys_DefaultHomePath(void) {
         if (com_homepath->string[0]) {
             Q_strcat(homePath, sizeof(homePath), com_homepath->string);
         } else {
-            Sys_MoveUpstreamHomePath(szPath);
             Q_strcat(homePath, sizeof(homePath), HOMEPATH_NAME_WIN);
         }
     }
@@ -462,7 +437,7 @@ static qboolean Sys_WebFetchFile(const char* url, const char* ospath, int maxByt
         return qfalse;
     }
 
-    session = WinHttpOpen(L"ioquakelive", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    session = WinHttpOpen(L"qla", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) {
         return qfalse;
@@ -1351,14 +1326,14 @@ static qboolean Sys_StartLauncher(const wchar_t* args, DWORD wait) {
     }
     mode = wcsstr(slash, L"-vulkan") ? L"vulkan" : L"opengl";
     *slash = L'\0';
-    if (_snwprintf(launcher, ARRAY_LEN(launcher) - 1, L"%ls\\ioquakelive-launcher.exe", dir) < 0) {
+    if (_snwprintf(launcher, ARRAY_LEN(launcher) - 1, L"%ls\\qla-launcher.exe", dir) < 0) {
         return qfalse;
     }
     launcher[ARRAY_LEN(launcher) - 1] = L'\0';
     n = GetFileAttributesW(launcher);
     if ((n == INVALID_FILE_ATTRIBUTES || (n & FILE_ATTRIBUTE_DIRECTORY)) && (slash = wcsrchr(dir, L'\\')) && !_wcsicmp(slash + 1, L"bin")) {
         *slash = L'\0';
-        if (_snwprintf(launcher, ARRAY_LEN(launcher) - 1, L"%ls\\ioquakelive-launcher.exe", dir) < 0) {
+        if (_snwprintf(launcher, ARRAY_LEN(launcher) - 1, L"%ls\\qla-launcher.exe", dir) < 0) {
             return qfalse;
         }
         n = GetFileAttributesW(launcher);
@@ -1393,7 +1368,7 @@ qboolean Sys_LauncherHandoff(int argc, char** argv) {
 
     (void)argc;
     (void)argv;
-    if (GetEnvironmentVariableW(L"IOQUAKELIVE_LAUNCHER", NULL, 0)) {
+    if (GetEnvironmentVariableW(L"QLA_LAUNCHER", NULL, 0)) {
         return qfalse;
     }
     if (*p == L'"') {
@@ -1414,7 +1389,7 @@ qboolean Sys_LauncherHandoff(int argc, char** argv) {
 }
 
 void Sys_GameLock(void) {
-    CreateMutexW(NULL, FALSE, L"Local\\ioquakelive-game");
+    CreateMutexW(NULL, FALSE, L"Local\\qla-game");
 }
 
 static qboolean sys_launcherOpened;
@@ -1426,7 +1401,7 @@ qboolean Sys_OpenLauncher(void) {
 
 void Sys_ReturnToLauncher(void) {
     wchar_t value[16];
-    DWORD n = GetEnvironmentVariableW(L"IOQUAKELIVE_LAUNCHER", value, ARRAY_LEN(value));
+    DWORD n = GetEnvironmentVariableW(L"QLA_LAUNCHER", value, ARRAY_LEN(value));
 
     if (!sys_launcherOpened && n && n < ARRAY_LEN(value) && !wcscmp(value, L"return")) {
         Sys_OpenLauncher();
@@ -1435,7 +1410,7 @@ void Sys_ReturnToLauncher(void) {
 
 qboolean Sys_LauncherJoin(char* out, int size) {
     wchar_t path[MAX_OSPATH];
-    DWORD n = GetEnvironmentVariableW(L"IOQUAKELIVE_JOIN", path, ARRAY_LEN(path));
+    DWORD n = GetEnvironmentVariableW(L"QLA_JOIN", path, ARRAY_LEN(path));
     char text[128];
     FILE* f;
     size_t got;
@@ -1443,7 +1418,7 @@ qboolean Sys_LauncherJoin(char* out, int size) {
     if (!n || n >= ARRAY_LEN(path)) {
         struct _stat64 st;
 
-        if (!MultiByteToWideChar(CP_UTF8, 0, va("%s\\ioquakelive-join.txt", Cvar_VariableString("fs_basepath")), -1, path,
+        if (!MultiByteToWideChar(CP_UTF8, 0, va("%s\\qla-join.txt", Cvar_VariableString("fs_basepath")), -1, path,
                                  ARRAY_LEN(path)) ||
             _wstat64(path, &st) != 0 || _time64(NULL) - st.st_mtime > 30) {
             return qfalse;

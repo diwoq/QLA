@@ -37,7 +37,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #endif
 
 #define DISCORD_APP_ID "1568042335189868616"
-#define DISCORD_IMAGE "https://raw.githubusercontent.com/foressssst/ioquakelive/main/misc/ioquakelive.png"
+#define DISCORD_IMAGE "https://raw.githubusercontent.com/foressssst/quakezero/main/misc/quakezero.png"
 #define DISCORD_SITE "https://quakeclub.com"
 #define DISCORD_RETRY_MSEC 20000
 #define DISCORD_GAP_MSEC 5000

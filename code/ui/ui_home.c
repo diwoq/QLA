@@ -560,7 +560,7 @@ void UI_Home_Banner(void) {
     if (!Q_stricmp(status, "latest")) {
         SM_Fill(-1, y, smVW + 2, h, fill, NULL);
         SM_Centered(smVW * 0.5f, SM_Baseline(FONT_SANS, 18, y + 3.75f, 24.0f), 18, smText,
-                    va("You are running the latest version of ioquakezero (%s).", version), qfalse);
+                    va("You are running the latest version of QLA (%s).", version), qfalse);
         return;
     }
     if (!Q_stricmp(status, "downloading") || !Q_stricmp(status, "installing")) {
@@ -571,8 +571,8 @@ void UI_Home_Banner(void) {
         SM_Fill(-1, y, smVW + 2, h, grey, NULL);
         SM_Fill(-1, y, (smVW + 2) * percent / 100.0f, h, fill, NULL);
         SM_Centered(smVW * 0.5f, SM_Baseline(FONT_SANS, 18, y + 3.75f, 24.0f), 18, smText,
-                    Q_stricmp(status, "installing") ? va("Downloading ioquakezero %s... %i%%", version, percent)
-                                                    : va("Installing ioquakezero %s...", version),
+                    Q_stricmp(status, "installing") ? va("Downloading QLA %s... %i%%", version, percent)
+                                                    : va("Installing QLA %s...", version),
                     qfalse);
         return;
     }
@@ -580,7 +580,7 @@ void UI_Home_Banner(void) {
     if (!Q_stricmp(status, "ready")) {
         index = 2;
         SM_Centered(smVW * 0.5f, SM_Baseline(FONT_SANS, 18, y + 3.75f, 24.0f), 18, smText,
-                    va("ioquakezero %s is installed. Click here to restart the game.", version), qfalse);
+                    va("QLA %s is installed. Click here to restart the game.", version), qfalse);
     } else if (!Q_stricmp(status, "failed")) {
         index = 3;
         SM_Centered(smVW * 0.5f, SM_Baseline(FONT_SANS, 18, y + 3.75f, 24.0f), 18, smText,
@@ -588,7 +588,7 @@ void UI_Home_Banner(void) {
     } else {
         index = 1;
         SM_Centered(smVW * 0.5f, SM_Baseline(FONT_SANS, 18, y + 3.75f, 24.0f), 18, smText,
-                    va("ioquakezero %s is available. Click here to %s.", version,
+                    va("QLA %s is available. Click here to %s.", version,
                        trap_Cvar_VariableValue("cl_updateAuto") ? "update" : "download it"),
                     qfalse);
     }
@@ -1129,6 +1129,12 @@ void UI_Home_Paint(void) {
         float ly = smBottom - 24;
         float b = SM_Baseline(FONT_SANS, 15, ly + 2, 20);
 
+        const char* build = va(CONSOLE_PRODUCT_VERSION "   |   " UPSTREAM_DESCRIPTION, UPSTREAM_GIT_HASH);
+        float width = SM_Advance(FONT_SANS, 15, build, -1);
+
+        if (!UI_Home_InMatch() && smVW > width + lw + 32) {
+            SM_Text(smVW - lw - width - 16, b, FONT_SANS, 15, smText, build, -1, qfalse);
+        }
         SM_Fill(smVW - lw, ly, lw, 24, smPage, NULL);
         SM_Text(smVW - lw, b, FONT_SANS, 15, link, "Legal Notices", -1, qfalse);
         SM_Fill(smVW - lw, b + 2, lw, 1, link, NULL);

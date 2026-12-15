@@ -1157,7 +1157,7 @@ static void IN_ProcessEvents(void) {
             case SDL_EVENT_DROP_FILE: {
                 const char* filename = e.drop.data;
 
-                if (!Q_strncmp(filename, PROTOCOL_HANDLER ":", strlen(PROTOCOL_HANDLER ":"))) {
+                if (!Q_strncmp(filename, "qla:", 4) || !Q_strncmp(filename, PROTOCOL_HANDLER ":", strlen(PROTOCOL_HANDLER ":"))) {
                     char* protocolCommand = Sys_ParseProtocolUri(filename);
 
                     if (protocolCommand) {

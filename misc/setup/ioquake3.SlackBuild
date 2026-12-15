@@ -9,7 +9,7 @@ fi
 make -C $BASE clean || exit 1
 svn up $BASE || exit 1
 
-VERSION=`grep "\#define *PRODUCT_VERSION" $BASE/code/qcommon/q_shared.h | \
+VERSION=`grep "\#define *PRODUCT_VERSION" $BASE/code/qcommon/qla_version.h | \
   sed -e 's/[^"]*"\(.*\)"/\1/'`
 
 SVN_REV=`LANG=C svnversion $BASE`

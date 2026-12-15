@@ -134,7 +134,7 @@ vm_t* VM_Create(const char* module, intptr_t (*systemCalls)(intptr_t*)) {
             "VM_Create: failed to load '%s'.\n"
             "Your antivirus may have quarantined this file, or a cloud-synced folder such as "
             "OneDrive or Dropbox may have left it incomplete. Restore the file, add the "
-            "ioquakezero folder as an antivirus exclusion, and install the game outside any "
+            "QLA folder as an antivirus exclusion, and install the game outside any "
             "synced folder",
             dllPath);
     }

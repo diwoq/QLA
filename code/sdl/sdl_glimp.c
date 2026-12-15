@@ -1650,7 +1650,7 @@ static void VKimp_SkipOldObsHook(void) {
     }
     SetEnvironmentVariableW(L"DISABLE_VULKAN_OBS_CAPTURE", L"1");
     ri.Printf(PRINT_WARNING,
-              "OBS Studio's Vulkan capture %lu.%lu.%lu crashes Vulkan, so it is off for ioquakezero. "
+              "OBS Studio's Vulkan capture %lu.%lu.%lu crashes Vulkan, so it is off for QLA. "
               "Update OBS to 25.0.4 or later to capture the game.\n",
               (unsigned long)(ms >> 16), (unsigned long)(ms & 0xFFFF), (unsigned long)(ls >> 16));
 }

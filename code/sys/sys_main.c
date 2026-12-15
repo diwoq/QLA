@@ -332,6 +332,7 @@ int Sys_CrashHeader(char* out, int size) {
     }
     len = Sys_CrashAppend(out, size, len, "QLA crash report\n");
     len = Sys_CrashAppend(out, size, len, "Version: %s\n", Sys_CrashCvar("version", PRODUCT_VERSION));
+    len = Sys_CrashAppend(out, size, len, UPSTREAM_DESCRIPTION "\n", UPSTREAM_GIT_HASH);
     len = Sys_CrashAppend(out, size, len, "Time: %s\n", stamp);
     len = Sys_CrashAppend(out, size, len, "Map: %s\n", Sys_CrashCvar("mapname", "-"));
     len = Sys_CrashAppend(out, size, len, "Server: %s\n", Sys_CrashCvar("cl_currentServerAddress", "-"));
@@ -552,22 +553,15 @@ void* Sys_LoadGameDll(const char* name,
     return libHandle;
 }
 
-void Sys_ParseArgs(int argc, char** argv) {
-    if (argc == 2) {
-        if (!strcmp(argv[1], "--version") ||
-            !strcmp(argv[1], "-v")) {
-            fprintf(stdout, FULL_PRODUCT_VERSION " client\n");
-            Sys_Exit(0);
-        }
-    }
-}
-
 char* Sys_ParseProtocolUri(const char* uri) {
-    if (Q_strncmp(uri, PROTOCOL_HANDLER ":", strlen(PROTOCOL_HANDLER ":"))) {
+    if (!Q_strncmp(uri, "qla:", 4)) {
+        uri += 4;
+    } else if (!Q_strncmp(uri, PROTOCOL_HANDLER ":", strlen(PROTOCOL_HANDLER ":"))) {
+        uri += strlen(PROTOCOL_HANDLER ":");
+    } else {
         Com_Printf("Sys_ParseProtocolUri: unsupported protocol.\n");
         return NULL;
     }
-    uri += strlen(PROTOCOL_HANDLER ":");
     if (!Q_strncmp(uri, "//", strlen("//"))) {
         uri += strlen("//");
     }
@@ -677,6 +671,11 @@ int main(int argc, char** argv) {
     char* protocolCommand = NULL;
 #endif
 
+    // Version queries must work even when a launcher is installed.
+    if (argc == 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
+        fprintf(stdout, FULL_PRODUCT_VERSION " client\n" UPSTREAM_DESCRIPTION "\n", UPSTREAM_GIT_HASH);
+        return 0;
+    }
     if (Sys_LauncherHandoff(argc, argv)) {
         return 0;
     }
@@ -715,8 +714,6 @@ int main(int argc, char** argv) {
 
     Sys_DisableStateRestoration();
 #endif
-
-    Sys_ParseArgs(argc, argv);
 
     {
         static char path[MAX_OSPATH];

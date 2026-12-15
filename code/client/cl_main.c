@@ -4790,7 +4790,9 @@ void CL_ServerInfoPacket(netadr_t from, msg_t* msg) {
 
     gamename = Info_ValueForKey(infoString, "gamename");
 
-    if (!q3a && (!*gamename || strcmp(gamename, com_gamename->string) != 0)) {
+    // Legacy servers append "arena" to the Quake Live protocol name.
+    if (!q3a && strcmp(gamename, com_gamename->string) &&
+        (strcmp(com_gamename->string, PRODUCT_NAME) || strcmp(gamename, PROTOCOL_HANDLER "arena"))) {
         Com_DPrintf("Game mismatch in info packet: %s\n", infoString);
         return;
     }

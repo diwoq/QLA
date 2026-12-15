@@ -1289,11 +1289,11 @@ static void SV_LoadGameProgs(void) {
                 "Failed to load game DLL.\n%s\n"
                 "Your antivirus may have quarantined this file, or a cloud-synced folder such as "
                 "OneDrive or Dropbox may have left it incomplete. Restore the file, add the "
-                "ioquakezero folder as an antivirus exclusion, and install the game outside any "
+                "QLA folder as an antivirus exclusion, and install the game outside any "
                 "synced folder",
                 Sys_LibraryError());
         }
-        Com_Error(ERR_FATAL, "Failed to load game DLL.\n%s is missing or damaged. Reinstall ioquakezero",
+        Com_Error(ERR_FATAL, "Failed to load game DLL.\n%s is missing or damaged. Reinstall QLA",
                   FS_BuildOSPath(Cvar_VariableString("fs_basepath"), BASEGAME_DIR, "iobin.pk3"));
     }
 

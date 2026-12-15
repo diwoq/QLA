@@ -22,22 +22,19 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #ifndef __Q_SHARED_H
 #define __Q_SHARED_H
 
-#define PRODUCT_NAME            "qla"
+#include "qla_version.h"
+#include "upstream_version.h"
+
 #define BASEGAME                "baseqz"
 #define BASEGAME_DIR            "baseq3"
 #define Q3A_REQUESTED_SNAPS     125
 #define Q3A_ASSETS_CVAR         "cl_q3aAssets"
-#define CLIENT_WINDOW_TITLE     "QLA"
-#define HOMEPATH_NAME_UNIX      ".ioquakelive"
-#define HOMEPATH_NAME_WIN       "ioquakelive"
+#define HOMEPATH_NAME_UNIX      ".qla"
+#define HOMEPATH_NAME_WIN       "qla"
 #define HOMEPATH_NAME_MACOSX    HOMEPATH_NAME_WIN
 #define PROTOCOL_HANDLER        "quakelive"
 #define STEAMPATH_NAME			"Quake Live"
 #define STEAMPATH_APPID         "282440"
-
-#ifndef PRODUCT_VERSION
-#define PRODUCT_VERSION "4.0.0-preview-3"
-#endif
 
 #ifndef PRODUCT_DATE
 #define PRODUCT_DATE __DATE__
@@ -56,7 +53,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define PRODUCT_GIT_HASH "unknown"
 #endif
 
-#define FULL_PRODUCT_VERSION PRODUCT_NAME " v" PRODUCT_VERSION " (" PRODUCT_GIT_HASH ") - " PRODUCT_DATE " @ " PRODUCT_TIME
+#define FULL_PRODUCT_VERSION CLIENT_WINDOW_TITLE " v" PRODUCT_VERSION " (" PRODUCT_GIT_HASH ") - " PRODUCT_DATE " @ " PRODUCT_TIME
 #define CONSOLE_PRODUCT_VERSION CLIENT_WINDOW_TITLE " v" PRODUCT_VERSION
 
 #define MAX_TEAMNAME 32

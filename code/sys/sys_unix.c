@@ -1195,7 +1195,7 @@ static qboolean Sys_StartLauncher(int argc, char** argv, int wait) {
         return qfalse;
     }
     *cut = '\0';
-    snprintf(launcher, sizeof(launcher), "%s/ioquakelive-launcher.app/Contents/MacOS/ioquakelive-launcher", exe);
+    snprintf(launcher, sizeof(launcher), "%s/qla-launcher.app/Contents/MacOS/qla-launcher", exe);
 #else
     ssize_t length = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
 
@@ -1210,14 +1210,14 @@ static qboolean Sys_StartLauncher(int argc, char** argv, int wait) {
         mode = "vulkan";
     }
     *cut = '\0';
-    snprintf(launcher, sizeof(launcher), "%s/ioquakelive-launcher", exe);
+    snprintf(launcher, sizeof(launcher), "%s/qla-launcher", exe);
 #endif
     if ((stat(launcher, &st) != 0 || !S_ISREG(st.st_mode)) && (cut = strrchr(exe, '/')) && !strcmp(cut + 1, "bin")) {
         *cut = '\0';
 #ifdef __APPLE__
-        snprintf(launcher, sizeof(launcher), "%s/ioquakelive-launcher.app/Contents/MacOS/ioquakelive-launcher", exe);
+        snprintf(launcher, sizeof(launcher), "%s/qla-launcher.app/Contents/MacOS/qla-launcher", exe);
 #else
-        snprintf(launcher, sizeof(launcher), "%s/ioquakelive-launcher", exe);
+        snprintf(launcher, sizeof(launcher), "%s/qla-launcher", exe);
 #endif
     }
     if (stat(launcher, &st) != 0 || !S_ISREG(st.st_mode)) {
@@ -1254,7 +1254,7 @@ static qboolean Sys_StartLauncher(int argc, char** argv, int wait) {
 }
 
 qboolean Sys_LauncherHandoff(int argc, char** argv) {
-    if (getenv("IOQUAKELIVE_LAUNCHER")) {
+    if (getenv("QLA_LAUNCHER")) {
         return qfalse;
     }
     return Sys_StartLauncher(argc, argv, LAUNCHER_WAIT_MS);
@@ -1287,13 +1287,13 @@ void Sys_GameLock(void) {
     char path[MAX_OSPATH];
 
     if (dir && dir[0]) {
-        Com_sprintf(path, sizeof(path), "%s/ioquakelive-game.lock", dir);
+        Com_sprintf(path, sizeof(path), "%s/qla-game.lock", dir);
         Sys_HoldGameLock(path);
         return;
     }
-    Com_sprintf(path, sizeof(path), "%s/ioquakelive-game-%u.lock", tmp && tmp[0] ? tmp : "/tmp", (unsigned)getuid());
+    Com_sprintf(path, sizeof(path), "%s/qla-game-%u.lock", tmp && tmp[0] ? tmp : "/tmp", (unsigned)getuid());
     Sys_HoldGameLock(path);
-    Sys_HoldGameLock("/tmp/ioquakelive-game.lock");
+    Sys_HoldGameLock("/tmp/qla-game.lock");
 }
 
 static qboolean sys_launcherOpened;
@@ -1304,7 +1304,7 @@ qboolean Sys_OpenLauncher(void) {
 }
 
 void Sys_ReturnToLauncher(void) {
-    const char* value = getenv("IOQUAKELIVE_LAUNCHER");
+    const char* value = getenv("QLA_LAUNCHER");
 
     if (!sys_launcherOpened && value && !strcmp(value, "return")) {
         Sys_OpenLauncher();
@@ -1312,7 +1312,7 @@ void Sys_ReturnToLauncher(void) {
 }
 
 qboolean Sys_LauncherJoin(char* out, int size) {
-    const char* path = getenv("IOQUAKELIVE_JOIN");
+    const char* path = getenv("QLA_JOIN");
     char text[128];
     FILE* f;
     size_t got;
@@ -1320,7 +1320,7 @@ qboolean Sys_LauncherJoin(char* out, int size) {
     if (!path || !path[0]) {
         struct stat st;
 
-        path = va("%s/ioquakelive-join.txt", Cvar_VariableString("fs_basepath"));
+        path = va("%s/qla-join.txt", Cvar_VariableString("fs_basepath"));
         if (stat(path, &st) != 0 || time(NULL) - st.st_mtime > 30) {
             return qfalse;
         }
