@@ -24,7 +24,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../../ui/menudef.h"
 
 static qboolean CG_IsTeamGametype(int gametype) {
-    return gametype < GT_FFA || (gametype > GT_RACE && gametype != GT_RR);
+    return gametype < GT_FFA || (gametype >= GT_TEAM && gametype != GT_RR);
 }
 
 static void CG_RaceBeep(void) {

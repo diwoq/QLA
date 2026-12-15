@@ -445,7 +445,8 @@ void CG_CheckLocalSounds(playerState_t* ps, playerState_t* ops) {
         CG_AddBufferedSound(cgs.media.holyShitSound);
     }
 
-    if ((cgs.gametype >= GT_CTF && cgs.gametype <= GT_HARVESTER) || cgs.gametype == GT_AD) {
+    if (cgs.gametype == GT_CTF || (cgs.gametype >= GT_1FCTF && cgs.gametype <= GT_HARVESTER) ||
+        cgs.gametype == GT_AD) {
         if ((ps->powerups[PW_REDFLAG] != ops->powerups[PW_REDFLAG] && ps->powerups[PW_REDFLAG]) ||
             (ps->powerups[PW_BLUEFLAG] != ops->powerups[PW_BLUEFLAG] && ps->powerups[PW_BLUEFLAG]) ||
             (ps->powerups[PW_NEUTRALFLAG] != ops->powerups[PW_NEUTRALFLAG] && ps->powerups[PW_NEUTRALFLAG])) {
