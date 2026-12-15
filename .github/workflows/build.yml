@@ -77,14 +77,17 @@ jobs:
         done
         cp -L sdl3-local/lib/libSDL3.so.0 "$output/"
         cp COPYING.txt "$output/"
-        tar -C "$output" -czf "QLA-linux-$BIN_ARCH.tar.gz" \
-          "ioquakelive.$BIN_ARCH" "ioquakelive-vulkan.$BIN_ARCH" \
+        cp -R misc/q3a "$output/"
+        version=$(awk -F'"' '/^#define PRODUCT_VERSION / { print $2 }' code/qcommon/qla_version.h)
+        test -n "$version"
+        tar -C "$output" -czf "qla-${version}-linux-$BIN_ARCH.tar.gz" \
+          "qla.$BIN_ARCH" "qla-vulkan.$BIN_ARCH" \
           "opengl1$BIN_ARCH.so" "opengl2$BIN_ARCH.so" "vulkan$BIN_ARCH.so" \
-          libSDL3.so.0 COPYING.txt baseq3/iobin.pk3 baseq3/pak01.pk3
+          libSDL3.so.0 COPYING.txt "q3a/Copy pak0-pak8 here.txt" baseq3/iobin.pk3 baseq3/pak01.pk3
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: qla-linux-${{ matrix.arch }}
-        path: QLA-linux-${{ matrix.arch }}.tar.gz
+        path: qla-*-linux-${{ matrix.arch }}.tar.gz
         if-no-files-found: error
 
   macos:
@@ -157,7 +160,7 @@ jobs:
         cp "$library" "$output/"
         cp MoltenVK/LICENSE "$output/MoltenVK-LICENSE.txt"
         PREBUILT_IOBIN_PK3="$output/baseq3/iobin.pk3" ./make-macosx-app.sh release "$BIN_ARCH"
-        mv "$output/ioquakelive.app" "$output/QLA.app"
+
         app="$output/QLA.app"
         cp COPYING.txt "$app/Contents/Resources/"
         test -f "$app/Contents/Resources/baseq3/pak01.pk3"
@@ -166,12 +169,15 @@ jobs:
         while IFS= read -r -d '' lib; do
           codesign --verify --strict --verbose=2 "$lib"
         done < <(find "$app" -type f -name "*.dylib" -print0)
-        IOQUAKELIVE_LAUNCHER=1 "$app/Contents/MacOS/ioquakelive" --version
-        ditto -c -k --keepParent "$app" "QLA-macos-$BIN_ARCH.zip"
+        QLA_LAUNCHER=1 "$app/Contents/MacOS/qla" --version
+        version=$(awk -F'"' '/^#define PRODUCT_VERSION / { print $2 }' code/qcommon/qla_version.h)
+        test -n "$version"
+        cp -R misc/q3a "$output/"
+        (cd "$output" && zip -qry "../../qla-${version}-macos-$BIN_ARCH.zip" QLA.app "q3a/Copy pak0-pak8 here.txt")
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: qla-macos-${{ matrix.arch }}
-        path: QLA-macos-${{ matrix.arch }}.zip
+        path: qla-*-macos-${{ matrix.arch }}.zip
         if-no-files-found: error
 
   windows:
@@ -232,32 +238,10 @@ jobs:
     - name: Build Solution
       env:
         NASM: C:\Program Files\NASM\nasm.exe
-      run: msbuild misc/msvc/ioquakelive.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:PlatformToolset=v145 /m
+      run: msbuild misc/msvc/qla.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:PlatformToolset=v145 /m
     - name: Package Windows archive
       shell: pwsh
-      env:
-        BUILD_DIR: build/Release/${{ matrix.dir }}
-        BIN_ARCH: ${{ matrix.arch }}
-      run: |
-        New-Item -ItemType Directory -Path staging/baseq3 | Out-Null
-        $pak = Join-Path $env:BUILD_DIR 'baseq3/iobin.pk3'
-        $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $pak))
-        try {
-          foreach ($module in 'cgame', 'cgame_q3a', 'qagame', 'ui') {
-            $entry = "$module$env:BIN_ARCH.dll"
-            if (!$archive.GetEntry($entry)) { throw "$entry is missing from $pak" }
-          }
-        } finally {
-          $archive.Dispose()
-        }
-        foreach ($binary in 'quake_la.exe', 'quake_la-vulkan.exe',
-                            "opengl1$env:BIN_ARCH.dll", "opengl2$env:BIN_ARCH.dll",
-                            "vulkan$env:BIN_ARCH.dll", 'SDL3.dll') {
-          Get-Item -LiteralPath (Join-Path $env:BUILD_DIR $binary) | Out-Null
-        }
-        Copy-Item "$env:BUILD_DIR/quake_la.exe", "$env:BUILD_DIR/quake_la-vulkan.exe", "$env:BUILD_DIR/*.dll", COPYING.txt staging/
-        Copy-Item $pak, "$env:BUILD_DIR/baseq3/pak01.pk3" staging/baseq3/
-        Compress-Archive -Path staging/* -DestinationPath "QLA-windows-$env:BIN_ARCH.zip"
+      run: ./code/tools/Build-QLA-Release.ps1 -PackageOnly -Platform ${{ matrix.dir }} -Destination .
     - name: Collect Windows linker maps
       shell: pwsh
       run: |
@@ -274,7 +258,7 @@ jobs:
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: qla-windows-${{ matrix.arch }}
-        path: QLA-windows-${{ matrix.arch }}.zip
+        path: qla-*-windows-${{ matrix.arch }}.zip
         if-no-files-found: error
 
   release:
@@ -297,18 +281,18 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        version=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/q_shared.h)
+        version=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/qla_version.h)
         if [[ -z "$version" || "$GITHUB_REF_NAME" != "v$version" ]]; then
           echo "::error::Release tag must match PRODUCT_VERSION (v$version)"
           exit 1
         fi
         cd release
         for arch in x86_64 arm64; do
-          test -s "QLA-linux-$arch.tar.gz"
-          test -s "QLA-macos-$arch.zip"
-          test -s "QLA-windows-$arch.zip"
+          test -s "qla-${version}-linux-$arch.tar.gz"
+          test -s "qla-${version}-macos-$arch.zip"
+          test -s "qla-${version}-windows-$arch.zip"
         done
-        sha256sum QLA-* > SHA256SUMS.txt
+        sha256sum qla-${version}-* > SHA256SUMS.txt
         flags=()
         if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
         if gh release view "$GITHUB_REF_NAME" --json isDraft > "$RUNNER_TEMP/qla-release.json"; then
@@ -316,8 +300,8 @@ jobs:
             echo "::error::Release $GITHUB_REF_NAME is already published"
             exit 1
           fi
-          gh release upload "$GITHUB_REF_NAME" --clobber QLA-* SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" --clobber qla-${version}-* SHA256SUMS.txt
         else
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
-            --title "QLA $version" "${flags[@]}" QLA-* SHA256SUMS.txt
+            --title "QLA $version" "${flags[@]}" qla-${version}-* SHA256SUMS.txt
         fi

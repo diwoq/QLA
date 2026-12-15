@@ -1,0 +1,3 @@
+Copy pak0.pk3 through pak8.pk3 from your Quake III Arena baseq3 folder here.
+Place additional Quake III Arena map PK3 files in this same folder.
+Do not unpack them. Keep Quake Live files in baseq3.

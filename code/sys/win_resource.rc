@@ -32,14 +32,34 @@ END
 #endif
 
 #ifndef __MINGW32__
-IDI_ICON1               ICON    DISCARDABLE     "../quakelive.ico"
+IDI_ICON1               ICON    DISCARDABLE     "../qla.ico"
 #else
-IDI_ICON1               ICON    DISCARDABLE     "misc/quakelive.ico"
+IDI_ICON1               ICON    DISCARDABLE     "misc/qla.ico"
 #endif
+
+#include "../qcommon/qla_version.h"
+1 VERSIONINFO
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", QLA_FULL_NAME "\0"
+            VALUE "FileVersion", PRODUCT_VERSION "\0"
+            VALUE "ProductName", CLIENT_WINDOW_TITLE "\0"
+            VALUE "ProductVersion", PRODUCT_VERSION "\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
 
 STRINGTABLE DISCARDABLE 
 BEGIN
-    IDS_STRING1             "QuakeLive"
+    IDS_STRING1             "QLA"
 END
 
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "win_manifest.xml"

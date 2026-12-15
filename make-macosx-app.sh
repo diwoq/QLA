@@ -16,8 +16,8 @@ if [ ! -d "${BUILT_PRODUCTS_DIR}" ]; then
 	exit 1
 fi
 
-PRODUCT_NAME="ioquakelive"
-WRAPPER_NAME="${PRODUCT_NAME}.app"
+PRODUCT_NAME="qla"
+WRAPPER_NAME="QLA.app"
 CONTENTS="${BUILT_PRODUCTS_DIR}/${WRAPPER_NAME}/Contents"
 MACOS="${CONTENTS}/MacOS"
 RESOURCES="${CONTENTS}/Resources"
@@ -157,10 +157,10 @@ if [ ! -f "${FRAMEWORKS}/libSDL3.0.dylib" ]; then
     exit 1
 fi
 
-ICNS_NAME="quakelive.icns"
-ICO_SRC="misc/quakelive.ico"
+ICNS_NAME="qla.icns"
+ICO_SRC="misc/qla.ico"
 if [ -f "${ICO_SRC}" ] && command -v sips &>/dev/null && command -v iconutil &>/dev/null; then
-	ICONSET=$(mktemp -d)/quakelive.iconset
+	ICONSET=$(mktemp -d)/qla.iconset
 	mkdir -p "${ICONSET}"
 
 	sips -s format png "${ICO_SRC}" --out "${ICONSET}/icon_512x512@2x.png" &>/dev/null
@@ -175,8 +175,8 @@ if [ -f "${ICO_SRC}" ] && command -v sips &>/dev/null && command -v iconutil &>/
 	iconutil -c icns "${ICONSET}" -o "${RESOURCES}/${ICNS_NAME}" 2>/dev/null
 	rm -rf "$(dirname "${ICONSET}")"
 	echo "Generated ${ICNS_NAME} from ${ICO_SRC}"
-elif [ -f "misc/quakelive.icns" ]; then
-	cp "misc/quakelive.icns" "${RESOURCES}/${ICNS_NAME}"
+elif [ -f "misc/qla.icns" ]; then
+	cp "misc/qla.icns" "${RESOURCES}/${ICNS_NAME}"
 else
 	echo "Warning: No icon source found, .app will have no icon"
 	ICNS_NAME=""
@@ -184,7 +184,7 @@ fi
 
 echo -n "APPLQLIV" > "${CONTENTS}/PkgInfo"
 
-VERSION=$(grep '^VERSION=' Makefile 2>/dev/null | head -1 | sed 's/VERSION=//')
+VERSION=$(awk -F'"' '/^#define PRODUCT_VERSION / { print $2 }' code/qcommon/qla_version.h)
 [ -z "$VERSION" ] && VERSION=$(git describe --always 2>/dev/null || echo "dev")
 
 cat > "${CONTENTS}/Info.plist" << PLIST
@@ -204,12 +204,17 @@ cat > "${CONTENTS}/Info.plist" << PLIST
     <string>6.0</string>
     <key>CFBundleName</key>
     <string>QLA</string>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>io.github.diwoq.qla</string>
+        <key>CFBundleURLSchemes</key><array><string>qla</string></array>
+    </dict></array>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>${VERSION}</string>
+    <string>${VERSION%%-*}</string>
     <key>CFBundleVersion</key>
-    <string>${VERSION}</string>
+    <string>${VERSION%%-*}</string>
     <key>CGDisableCoalescedUpdates</key>
     <true/>
     <key>LSMinimumSystemVersion</key>

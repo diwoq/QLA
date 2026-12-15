@@ -95,7 +95,7 @@ endif
 export CROSS_COMPILING
 
 ifndef CLIENTBIN
-CLIENTBIN=ioquakelive
+CLIENTBIN=qla
 endif
 
 ifndef BASEGAME
@@ -834,7 +834,7 @@ ifeq ($(PLATFORM),emscripten)
   CLIENT_LDFLAGS+=-s EXPORTED_RUNTIME_METHODS=FS,addRunDependency,removeRunDependency
   CLIENT_LDFLAGS+=-s EXIT_RUNTIME=1
   CLIENT_LDFLAGS+=-s EXPORT_ES6
-  CLIENT_LDFLAGS+=-s EXPORT_NAME=quakelive
+  CLIENT_LDFLAGS+=-s EXPORT_NAME=qla
 
   ifeq ($(EMSCRIPTEN_PRELOAD_FILE),1)
     ifeq ($(wildcard $(BASEGAME)/*),)
@@ -1267,7 +1267,7 @@ endif
 $(B).zip: $(TARGETS)
 ifeq ($(PLATFORM),darwin)
   ifdef ARCHIVE
-	@("./make-macosx-app.sh" release $(ARCH); if [ "$$?" -eq 0 ] && [ -d "$(B)/quakelive.app" ]; then rm -f $@; cd $(B) && zip --symlinks -r9 ../../$@ `find "quakelive.app" -print | sed -e "s!$(B)/!!g"`; else rm -f $@; cd $(B) && zip -r9 ../../$@ $(NAKED_TARGETS); fi)
+	@("./make-macosx-app.sh" release $(ARCH); if [ "$$?" -eq 0 ] && [ -d "$(B)/QLA.app" ]; then rm -f $@; cd $(B) && zip --symlinks -r9 ../../$@ `find "QLA.app" -print | sed -e "s!$(B)/!!g"`; else rm -f $@; cd $(B) && zip -r9 ../../$@ $(NAKED_TARGETS); fi)
   endif
 endif
 ifneq ($(PLATFORM),darwin)
@@ -2268,7 +2268,7 @@ $(B)/client/%.o: $(SYSDIR)/%.c
 $(B)/client/%.o: $(SYSDIR)/%.m
 	$(DO_OBJCC)
 
-$(B)/client/win_resource.o: $(SYSDIR)/win_resource.rc $(SYSDIR)/win_manifest.xml misc/quakelive.ico
+$(B)/client/win_resource.o: $(SYSDIR)/win_resource.rc $(SYSDIR)/win_manifest.xml misc/qla.ico
 	$(DO_WINDRES)
 
 $(B)/renderergl2/glsl/%.c: $(RGL2DIR)/glsl/%.glsl $(STRINGIFY)

@@ -4,11 +4,11 @@ import sys
 import zipfile
 
 PLATFORM_OUT = {
-    'engine-linux-x86_64':  'ioquakelive-linux-x86_64.zip',
-    'engine-linux-arm64':   'ioquakelive-linux-arm64.zip',
-    'engine-windows-x64':   'ioquakelive-windows-x64.zip',
-    'engine-windows-arm64': 'ioquakelive-windows-arm64.zip',
-    'engine-macos-arm64':   'ioquakelive-macos-arm64.zip',
+    'engine-linux-x86_64':  'qla-linux-x86_64.zip',
+    'engine-linux-arm64':   'qla-linux-arm64.zip',
+    'engine-windows-x64':   'qla-windows-x64.zip',
+    'engine-windows-arm64': 'qla-windows-arm64.zip',
+    'engine-macos-arm64':   'qla-macos-arm64.zip',
 }
 
 LAYER_SHARED = {
@@ -19,7 +19,7 @@ LAYER_SHARED = {
     'engine-macos-arm64':   False,
 }
 
-ROOT_KEEP = ('baseq3', 'ioquakelive-launcher', 'ioquakelive-launcher.exe', 'ioquakelive-launcher.app')
+ROOT_KEEP = ('baseq3', 'qla-launcher', 'qla-launcher.exe', 'qla-launcher.app')
 
 def layout(rel):
     return rel if rel.split('/', 1)[0] in ROOT_KEEP else 'bin/' + rel
@@ -47,7 +47,7 @@ def build_one(engine_dir, shared_dir, out_path, layer_shared, version):
     print(f'building {out_path}')
     with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         if version:
-            zf.comment = f'ioquakelive {version}'.encode('ascii')
+            zf.comment = f'qla {version}'.encode('ascii')
         add_tree(zf, engine_dir, '')
         if layer_shared:
             add_tree(zf, shared_dir, '')
