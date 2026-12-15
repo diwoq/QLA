@@ -5,13 +5,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        ioquakezero busca comportarse igual que Quake Live. Toda diferencia la tratamos como un error.
-        ioquakezero aims to behave exactly like Quake Live. We treat every difference as a bug.
+        QLA busca comportarse igual que Quake Live. Toda diferencia la tratamos como un error.
+        QLA aims to behave exactly like Quake Live. We treat every difference as a bug.
   - type: input
     id: version
     attributes:
       label: Versión / Version
-      placeholder: 3.1.5-preview-8
+      placeholder: 0.0.1-alpha-1
     validations:
       required: true
   - type: textarea
@@ -21,9 +21,9 @@ body:
     validations:
       required: true
   - type: textarea
-    id: ioquakezero
+    id: QLA
     attributes:
-      label: Cómo es en ioquakezero / How it is in ioquakezero
+      label: Cómo es en QLA / How it is in QLA
     validations:
       required: true
   - type: textarea

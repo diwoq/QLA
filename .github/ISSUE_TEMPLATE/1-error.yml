@@ -12,7 +12,7 @@ body:
     attributes:
       label: Versión / Version
       description: Aparece abajo en el menú principal, o escribe `version` en la consola. / Shown at the bottom of the main menu, or type `version` in the console.
-      placeholder: 3.1.5-preview-8
+      placeholder: 0.0.1-alpha-1
     validations:
       required: true
   - type: dropdown
