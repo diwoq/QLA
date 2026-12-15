@@ -977,6 +977,13 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
 
         case EV_JUMP:
             DEBUGNAME("EV_JUMP");
+#ifdef CGAME_Q3A
+            if (es->number == cg.clientNum && !cg.demoPlayback && !(cg.snap->ps.pm_flags & PMF_FOLLOW) &&
+                !cg_nopredict.integer && !cgs.q3aSynchronousClients) {
+                if (cg.q3aJumpTime && cg.time >= cg.q3aJumpTime && cg.time - cg.q3aJumpTime < 100) break;
+                cg.q3aJumpTime = cg.time;
+            }
+#endif
             if (es->number >= 0 && es->number < MAX_CLIENTS) {
                 jumpSoundTime[es->number] = cg.time;
             }
@@ -1151,6 +1158,11 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
             break;
         case EV_FIRE_WEAPON:
             DEBUGNAME("EV_FIRE_WEAPON");
+#ifdef CGAME_Q3A
+            // Predicted shots were already filtered before CS 910 effects.
+            if (cent != &cg.predictedPlayerEntity && es->number == cg.clientNum &&
+                !CG_Q3AAllowFire(es->weapon, -1)) break;
+#endif
             CG_FireWeapon(cent);
             break;
 

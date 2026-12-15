@@ -453,6 +453,8 @@ static struct {
 
 void CG_Q3AResetPrediction(void) {
     replay.count = 0;
+    cg.q3aJumpTime = 0;
+    cg.q3aShotWeapon = WP_NONE;
     memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
 }
 

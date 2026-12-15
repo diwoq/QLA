@@ -341,7 +341,7 @@ qboolean CG_Q3AConsumeImpact(int weapon, int shooter, const vec3_t point) {
 
 void CG_Q3ARecordFire(int before, const playerState_t* ps) {
     int i;
-    if (!cfg.flags || ps->eventSequence == before) return;
+    if (ps->eventSequence == before) return;
     for (i = MAX(before, ps->eventSequence - MAX_PS_EVENTS); i < ps->eventSequence; i++) {
         fireCmd_t* cmd = &pred.commands[i & (MAX_PS_EVENTS - 1)];
         cmd->valid = ps->events[i & (MAX_PS_EVENTS - 1)] == EV_FIRE_WEAPON;
@@ -392,6 +392,46 @@ static void Rail(const fireCmd_t* cmd, vec3_t start, vec3_t end) {
         if (tr.fraction < 1 && !(tr.surfaceFlags & SURF_NOIMPACT) && tr.entityNum >= MAX_CLIENTS)
             CG_MissileHitWall(WP_RAILGUN, cmd->client, tr.endpos, tr.plane.normal, IMPACTSOUND_DEFAULT);
     }
+}
+
+// OSP2-BE DoubleShoot. Use the firing command clock when available so two
+// legitimate shots processed in one render frame can both pass the guard.
+qboolean CG_Q3AAllowFire(int weapon, int sequence) {
+    const fireCmd_t* cmd = &pred.commands[sequence & (MAX_PS_EVENTS - 1)];
+    int when = cg.time, interval;
+
+    if (!LocalPlayer()) return qtrue;
+    if (sequence >= 0 && cmd->valid && cmd->sequence == sequence && cmd->client == cg.clientNum) {
+        when = cmd->time;
+        weapon = cmd->weapon;
+    }
+    switch (weapon) {
+        case WP_GAUNTLET:
+        case WP_GRAPPLING_HOOK: interval = 360; break;
+        case WP_MACHINEGUN:
+            interval = !Q_stricmp(Info_ValueForKey(CG_ConfigString(CS_SERVERINFO), "gamename"), "unfreeze") ? 70 : 90;
+            break;
+        case WP_SHOTGUN: interval = 900; break;
+        case WP_GRENADE_LAUNCHER:
+            interval = cgs.q3aPhysics.osp && (cgs.q3aPhysics.ospMode & Q3A_OSP_PROMODE) &&
+                       !(cgs.q3aPhysics.ospMode & Q3A_OSP_CPMA) ? 600 : 700;
+            break;
+        case WP_ROCKET_LAUNCHER: interval = 700; break;
+        case WP_LIGHTNING: interval = 45; break;
+        case WP_RAILGUN: interval = 200; break;
+        case WP_PLASMAGUN: interval = 90; break;
+        case WP_BFG: interval = 180; break;
+        default: return qtrue;
+    }
+    if (cg.q3aShotWeapon == weapon && cg.time >= cg.q3aShotFrame &&
+        when - cg.q3aShotTime < cg.q3aShotInterval) {
+        return qfalse;
+    }
+    cg.q3aShotWeapon = weapon;
+    cg.q3aShotTime = when;
+    cg.q3aShotFrame = cg.time;
+    cg.q3aShotInterval = cg.predictedPlayerState.powerups[PW_HASTE] ? (int)(interval / 1.3f) : interval;
+    return qtrue;
 }
 
 void CG_Q3APredictFire(int sequence) {

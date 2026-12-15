@@ -194,6 +194,7 @@ extern char* eventnames[];
 void CG_CheckPlayerstateEvents(playerState_t* ps, playerState_t* ops) {
     int i;
     int event;
+    qboolean play;
     centity_t* cent;
 
     if (ps->externalEvent && ps->externalEvent != ops->externalEvent) {
@@ -213,12 +214,14 @@ void CG_CheckPlayerstateEvents(playerState_t* ps, playerState_t* ops) {
             event = ps->events[i & (MAX_PS_EVENTS - 1)];
             cent->currentState.event = event;
             cent->currentState.eventParm = ps->eventParms[i & (MAX_PS_EVENTS - 1)];
-            if (!CG_EventIsStale()) {
+            play = !CG_EventIsStale();
 #ifdef CGAME_Q3A
-                if (event == EV_FIRE_WEAPON) CG_Q3APredictFire(i);
-#endif
-                CG_EntityEvent(cent, cent->lerpOrigin);
+            if (play && event == EV_FIRE_WEAPON) {
+                play = CG_Q3AAllowFire(ps->weapon, i);
+                if (play) CG_Q3APredictFire(i);
             }
+#endif
+            if (play) CG_EntityEvent(cent, cent->lerpOrigin);
 
             cg.predictableEvents[i & (MAX_PREDICTED_EVENTS - 1)] = event;
 

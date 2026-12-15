@@ -620,6 +620,8 @@ typedef struct {
     qboolean realPredictedValid;
 #ifdef CGAME_Q3A
     int q3mskOverbounceTimes[CMD_BACKUP];
+    int q3aJumpTime;
+    int q3aShotTime, q3aShotFrame, q3aShotWeapon, q3aShotInterval;
 #endif
     centity_t predictedPlayerEntity;
     qboolean validPPS;
@@ -2289,6 +2291,7 @@ void CG_Q3AParseWeaponPrediction(void);
 void CG_Q3AResetWeaponPrediction(void);
 void CG_Q3ARecordFire(int before, const playerState_t* ps);
 void CG_Q3APredictFire(int sequence);
+qboolean CG_Q3AAllowFire(int weapon, int sequence);
 void CG_Q3AResetPrediction(void);
 void CG_Q3ASaveShotPoses(void);
 void CG_Q3AAddPredictedMissiles(void);
