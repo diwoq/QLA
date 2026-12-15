@@ -271,7 +271,7 @@ static void Hit(int victim, int weapon, int damage) {
         (cg_entities[victim].currentState.eFlags & EF_DEAD) ||
         ((team == TEAM_RED || team == TEAM_BLUE) && team == cgs.clientinfo[victim].team)) return;
     if (cg_entities[victim].currentState.powerups & (1 << PW_BATTLESUIT)) {
-        int divisor = ((cgs.q3aPhysics.ospMode & Q3A_OSP_PROMODE) || cgs.q3aClanArena) ? 4 : 2;
+        int divisor = ((cgs.q3aPhysics.ospMode & Q3A_OSP_PROMODE) || cgs.gametype == GT_CA) ? 4 : 2;
         damage = MAX(1, damage / divisor);
     }
     h = &pred.hits[pred.nextHit++ % MAX_HITS];
@@ -406,7 +406,7 @@ void CG_Q3APredictFire(int sequence) {
         Launch(cmd, start, forward);
         return;
     }
-    if (!PredictHitscan() || (cgs.q3aClanArena && cg.warmup)) return;
+    if (!PredictHitscan() || (cgs.gametype == GT_CA && cg.warmup)) return;
     if (wp != WP_LIGHTNING && wp != WP_RAILGUN &&
         !(wp == WP_MACHINEGUN && cfg.seed) &&
         !(wp == WP_SHOTGUN && (cfg.seed || (cgs.q3aPhysics.ospMode & Q3A_OSP_CPMA)))) return;

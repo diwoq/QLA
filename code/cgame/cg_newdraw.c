@@ -55,7 +55,7 @@ void CG_SetPrintString(int type, const char* p) {
 }
 
 void CG_CheckOrderPending(void) {
-    if (cgs.gametype < GT_CTF) {
+    if (cgs.gametype < GT_CTF || cgs.gametype == GT_CA) {
         return;
     }
     if (cgs.orderPending) {
@@ -561,7 +561,7 @@ static void CG_DrawPlayerHealth(rectDef_t* rect, float scale, vec4_t color, qhan
 }
 
 static qboolean CG_PlaceIsIndividual(void) {
-    return cgs.gametype >= GT_FFA && (cgs.gametype <= GT_RACE || cgs.gametype == GT_RR);
+    return cgs.gametype >= GT_FFA && (cgs.gametype < GT_TEAM || cgs.gametype == GT_RR);
 }
 
 static qboolean CG_LocalTiedAndListedFirst(void) {
@@ -1055,6 +1055,23 @@ qboolean CG_YourTeamHasFlag(void) {
     return qfalse;
 }
 
+// Own/enemy counters stay relative to the participant even while following.
+// A neutral spectator sees the side of the viewed player.
+static int CG_HudTeam(const playerState_t* ps) {
+#ifdef CGAME_Q3A
+    if (cgs.gametype == GT_CA) {
+        const clientInfo_t* local = &cgs.clientinfo[cg.clientNum];
+        if (local->infoValid && (local->team == TEAM_RED || local->team == TEAM_BLUE)) {
+            return local->team;
+        }
+        if (local->q3aSpectatorTeam) {
+            return local->q3aSpectatorTeam;
+        }
+    }
+#endif
+    return ps->persistant[PERS_TEAM];
+}
+
 static qboolean CG_PlayerIsFirstPlace(void) {
     const playerState_t* ps;
 
@@ -1135,7 +1152,7 @@ qboolean CG_OwnerDrawVisible(int flags, int flags2) {
 
     if (flags & CG_SHOW_PLAYERS_REMAINING) {
 #ifdef CGAME_Q3A
-        if (cgs.q3aFreeze || cgs.q3aClanArena) {
+        if (cgs.q3aFreeze) {
             return qtrue;
         }
 #endif
@@ -1150,11 +1167,6 @@ qboolean CG_OwnerDrawVisible(int flags, int flags2) {
     }
 
     if (flags & CG_SHOW_CLAN_ARENA) {
-#ifdef CGAME_Q3A
-        if (cgs.q3aClanArena) {
-            return qtrue;
-        }
-#endif
         return (cgs.gametype == GT_CA) ? qtrue : qfalse;
     }
 
@@ -1231,11 +1243,11 @@ qboolean CG_OwnerDrawVisible(int flags, int flags2) {
         return (cgs.scores2 != SCORE_NOT_PRESENT && cgs.scores2 > cgs.scores1) ? qtrue : qfalse;
     }
 
-    if ((flags & CG_SHOW_IF_PLYR_IS_ON_RED) && ps && ps->persistant[PERS_TEAM] == TEAM_RED) {
+    if ((flags & CG_SHOW_IF_PLYR_IS_ON_RED) && ps && CG_HudTeam(ps) == TEAM_RED) {
         return qtrue;
     }
 
-    if ((flags & CG_SHOW_IF_PLYR_IS_ON_BLUE) && ps && ps->persistant[PERS_TEAM] == TEAM_BLUE) {
+    if ((flags & CG_SHOW_IF_PLYR_IS_ON_BLUE) && ps && CG_HudTeam(ps) == TEAM_BLUE) {
         return qtrue;
     }
 
@@ -1517,7 +1529,7 @@ void CG_DrawNewTeamInfo(rectDef_t* rect, float text_x, float text_y, float scale
     count = (numSortedTeamPlayers > 8) ? 8 : numSortedTeamPlayers;
     for (i = 0; i < count; i++) {
         ci = cgs.clientinfo + sortedTeamPlayers[i];
-        if (ci->infoValid && ci->team == cg.snap->ps.persistant[PERS_TEAM]) {
+        if (CG_TeamOverlayMember(ci, cg.snap->ps.persistant[PERS_TEAM])) {
             len = CG_OwnerDrawTextWidth(ci->name, scale, 0);
             if (len > pwidth)
                 pwidth = len;
@@ -1538,7 +1550,7 @@ void CG_DrawNewTeamInfo(rectDef_t* rect, float text_x, float text_y, float scale
 
     for (i = 0; i < count; i++) {
         ci = cgs.clientinfo + sortedTeamPlayers[i];
-        if (ci->infoValid && ci->team == cg.snap->ps.persistant[PERS_TEAM]) {
+        if (CG_TeamOverlayMember(ci, cg.snap->ps.persistant[PERS_TEAM])) {
             xx = rect->x + 1;
             for (j = 0; j <= PW_NUM_POWERUPS; j++) {
                 if ((CG_ClientPowerups(sortedTeamPlayers[i]) & (1 << j)) && j != PW_FLIGHT && j != PW_FREEZE) {
@@ -1705,7 +1717,7 @@ static void CG_DrawPlayerCounts(rectDef_t *rect, float scale, vec4_t color, int 
     maxPlayers = cgs.maxclients;
     if (cgs.gametype != GT_DUEL && cgs.teamsize != 0) {
         maxPlayers = cgs.teamsize;
-        if (cgs.gametype > GT_RACE) {
+        if (cgs.gametype >= GT_TEAM) {
             maxPlayers = cgs.teamsize * 2;
             if (cgs.maxclients < maxPlayers) {
                 maxPlayers = cgs.maxclients;
@@ -2235,7 +2247,10 @@ static void CG_DrawHealthColorized(rectDef_t *rect, vec4_t color, qhandle_t shad
 static void CG_DrawTeamPlyrCount(rectDef_t *rect, float scale, vec4_t color, int textStyle) {
     int count = 0, i, myTeam;
     if (!cg.snap) return;
-    myTeam = cg.snap->ps.persistant[PERS_TEAM];
+    myTeam = CG_HudTeam(&cg.snap->ps);
+#ifdef CGAME_Q3A
+    if (cgs.gametype == GT_CA && myTeam != TEAM_RED && myTeam != TEAM_BLUE) return;
+#endif
     for (i = 0; i < cg.numScores; i++) {
         if (cg.scores[i].team == myTeam) count++;
     }
@@ -2245,7 +2260,10 @@ static void CG_DrawTeamPlyrCount(rectDef_t *rect, float scale, vec4_t color, int
 static void CG_DrawEnemyPlyrCount(rectDef_t *rect, float scale, vec4_t color, int textStyle) {
     int count = 0, i, myTeam, enemyTeam;
     if (!cg.snap) return;
-    myTeam = cg.snap->ps.persistant[PERS_TEAM];
+    myTeam = CG_HudTeam(&cg.snap->ps);
+#ifdef CGAME_Q3A
+    if (cgs.gametype == GT_CA && myTeam != TEAM_RED && myTeam != TEAM_BLUE) return;
+#endif
     enemyTeam = (myTeam == TEAM_RED) ? TEAM_BLUE : TEAM_RED;
     for (i = 0; i < cg.numScores; i++) {
         if (cg.scores[i].team == enemyTeam) count++;
@@ -3908,13 +3926,8 @@ static void CG_DrawTeamPlayersLeft(int team, rectDef_t *rect, float scale, vec4_
 }
 
 static void CG_DrawOwnTeamPlayersLeft(int useOwnTeam, rectDef_t *rect, float scale, vec4_t color, int textStyle) {
-    int team = cg.snap->ps.persistant[PERS_TEAM];
+    int team = CG_HudTeam(&cg.snap->ps);
 
-#ifdef CGAME_Q3A
-    if (cgs.q3aClanArena && team == TEAM_SPECTATOR) {
-        team = atoi(Info_ValueForKey(CG_ConfigString(CS_PLAYERS + cg.clientNum), "rt"));
-    }
-#endif
     if (!useOwnTeam) {
         if (team == TEAM_RED) {
             team = TEAM_BLUE;
@@ -3956,7 +3969,7 @@ void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y
     qboolean drawPlayersLeft = cgs.gametype == GT_CA || cgs.gametype == GT_FREEZE ||
                                cgs.gametype == GT_AD || cgs.gametype == GT_RR;
 #ifdef CGAME_Q3A
-    drawPlayersLeft = drawPlayersLeft || cgs.q3aFreeze || cgs.q3aClanArena;
+    drawPlayersLeft = drawPlayersLeft || cgs.q3aFreeze;
 #endif
 
     if (cg_drawStatus.integer == 0) {
@@ -4606,11 +4619,12 @@ void CG_RunMenuScript(char** args) {
 }
 
 void CG_GetTeamColor(vec4_t* color) {
-    if (cg.snap->ps.persistant[PERS_TEAM] == TEAM_RED) {
+    int team = CG_HudTeam(&cg.snap->ps);
+    if (team == TEAM_RED) {
         (*color)[0] = 1.0f;
         (*color)[3] = 0.25f;
         (*color)[1] = (*color)[2] = 0.0f;
-    } else if (cg.snap->ps.persistant[PERS_TEAM] == TEAM_BLUE) {
+    } else if (team == TEAM_BLUE) {
         (*color)[0] = (*color)[1] = 0.0f;
         (*color)[2] = 1.0f;
         (*color)[3] = 0.25f;

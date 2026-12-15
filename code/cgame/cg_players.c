@@ -762,6 +762,56 @@ void CG_UpdateAllModelScales(void) {
     }
 }
 
+#ifdef CGAME_Q3A
+static void CG_Q3AParseTeam(clientInfo_t* ci, const char* configstring) {
+    int status, side;
+    const char* rt;
+
+    ci->q3aSessionTeam = ci->team;
+    if (cgs.gametype != GT_CA) {
+        return;
+    }
+    if (ci->team == TEAM_RED || ci->team == TEAM_BLUE) {
+        return;
+    }
+
+    ci->team = TEAM_SPECTATOR;
+    if (ci->q3aSessionTeam != TEAM_SPECTATOR) {
+        return;
+    }
+
+    // Team observers also get rt. st contains the observed side and the coach bit.
+    status = atoi(Info_ValueForKey(configstring, "st"));
+    if (status) {
+        side = status & 7;
+        if ((status & ~15) == 0 && (side == TEAM_RED || side == TEAM_BLUE)) {
+            ci->q3aSpectatorTeam = side;
+            ci->q3aCoach = (status & 8) != 0;
+        }
+        return;
+    }
+
+    rt = Info_ValueForKey(configstring, "rt");
+    side = atoi(rt);
+    if ((side == TEAM_RED || side == TEAM_BLUE) && rt[0] && !rt[1]) {
+        ci->team = side;
+    }
+}
+
+qboolean CG_Q3ACAAlive(const clientInfo_t* ci) {
+    return ci->infoValid && (ci->q3aSessionTeam == TEAM_RED || ci->q3aSessionTeam == TEAM_BLUE);
+}
+#endif
+
+qboolean CG_TeamOverlayMember(const clientInfo_t* ci, int team) {
+#ifdef CGAME_Q3A
+    if (cgs.gametype == GT_CA && !CG_Q3ACAAlive(ci)) {
+        return qfalse;
+    }
+#endif
+    return ci->infoValid && ci->team == team;
+}
+
 static qboolean CG_BuildClientInfo(int clientNum, const char* configstring, clientInfo_t* info) {
     clientInfo_t newInfo;
     const char* v;
@@ -805,6 +855,9 @@ static qboolean CG_BuildClientInfo(int clientNum, const char* configstring, clie
     newInfo.wins = atoi(Info_ValueForKey(configstring, "w"));
     newInfo.losses = atoi(Info_ValueForKey(configstring, "l"));
     newInfo.team = atoi(Info_ValueForKey(configstring, "t"));
+#ifdef CGAME_Q3A
+    CG_Q3AParseTeam(&newInfo, configstring);
+#endif
     newInfo.teamTask = atoi(Info_ValueForKey(configstring, "tt"));
     newInfo.teamLeader = atoi(Info_ValueForKey(configstring, "tl"));
     newInfo.ready = (Info_ValueForKey(configstring, "rp")[0] != '0') ? qtrue : qfalse;

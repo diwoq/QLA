@@ -435,6 +435,10 @@ typedef struct {
     qboolean ready;
 #ifdef CGAME_Q3A
     int q3aPowerups;
+    // In OSP CA, team is the roster side. Only the session team changes on elimination.
+    team_t q3aSessionTeam;
+    team_t q3aSpectatorTeam;
+    qboolean q3aCoach;
 #endif
 
     int medkitUsageTime;
@@ -1420,7 +1424,6 @@ typedef struct {
     qboolean q3aFrozenClients[MAX_CLIENTS];
     int q3aDstatusReceivedTime;
     int q3aDstatusNextRequest;
-    qboolean q3aClanArena;
     q3aPhysics_t q3aPhysics;
     qboolean q3aOspUserInfo;
     char q3aOspSent[64];
@@ -2301,8 +2304,10 @@ void CG_Q3AShotTrace(trace_t* tr, const vec3_t start, const vec3_t end, int skip
                      qboolean predicted, const int* ignored, int count);
 #endif
 int CG_ScoreboardGameType(void);
+qboolean CG_TeamOverlayMember(const clientInfo_t* ci, int team);
 #ifdef CGAME_Q3A
 int CG_Q3AFreezePlayerAlive(int clientNum);
+qboolean CG_Q3ACAAlive(const clientInfo_t* ci);
 int CG_Q3AAliveTeamCount(int team);
 #endif
 void CG_FlushDamageReport(void);

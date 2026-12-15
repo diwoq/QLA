@@ -168,10 +168,17 @@ typedef enum {
 typedef enum {
     GT_FFA,
     GT_DUEL,
+#ifdef CGAME_Q3A
+    GT_SINGLE_PLAYER,
+    GT_TEAM,
+    GT_CTF,
+    GT_CA,
+#else
     GT_RACE,
     GT_TEAM,
     GT_CA,
     GT_CTF,
+#endif
     GT_1FCTF,
     GT_OBELISK,
     GT_HARVESTER,
@@ -179,6 +186,9 @@ typedef enum {
     GT_DOMINATION,
     GT_AD,
     GT_RR,
+#ifdef CGAME_Q3A
+    GT_RACE, // QL-only mode referenced by shared presentation code
+#endif
     GT_MAX_GAME_TYPE
 } gametype_t;
 
@@ -250,7 +260,6 @@ typedef enum {
 #define MAXTOUCH 32
 #ifdef CGAME_Q3A
 #define Q3A_CS_OSP_MODE 806
-#define Q3A_GT_OSP_CLAN_ARENA 5
 #define Q3A_CS_OSP_PMOVE_FIXED 809
 #define Q3A_CS_OSP_FREEZE 873
 #define Q3A_CS_PREDICT 910

@@ -447,9 +447,6 @@ static void CG_ParseSmScores(void) {
 
 int CG_ScoreboardGameType(void) {
 #ifdef CGAME_Q3A
-    if (cgs.q3aClanArena) {
-        return GT_CA;
-    }
     if (cgs.q3aFreeze) {
         return GT_FREEZE;
     }
@@ -462,7 +459,7 @@ int CG_ScoreboardGameType(void) {
 // xstats1 reports only total damage. Split the remainder by nominal damage.
 static int CG_Q3AGetBestWeapon(const q3aScoreStats_t* stats) {
     int mode = cgs.q3aPhysics.ospMode;
-    int team = cgs.gametype == GT_TEAM || cgs.q3aClanArena;
+    int team = cgs.gametype == GT_TEAM || cgs.gametype == GT_CA;
     int base[WP_BFG + 1] = {0};
     int fixed = 0, splash = 0, best = WP_NONE, mostKills = WP_NONE, i;
     long long bestDamage = 0;
@@ -757,6 +754,15 @@ void CG_Q3ARequestScoreStats(void) {
 }
 #endif
 
+#ifdef CGAME_Q3A
+static void CG_Q3ASetCAScore(score_t* score) {
+    const clientInfo_t* ci = &cgs.clientinfo[score->client];
+
+    score->team = ci->infoValid ? ci->team : TEAM_SPECTATOR;
+    score->alive = CG_Q3ACAAlive(ci);
+}
+#endif
+
 static void CG_ParseScores(void) {
     int i, idx;
 #ifdef CGAME_Q3A
@@ -817,11 +823,8 @@ static void CG_ParseScores(void) {
 #endif
         sp->team = cgs.clientinfo[sp->client].team;
 #ifdef CGAME_Q3A
-        if (cgs.q3aClanArena && sp->team == TEAM_SPECTATOR) {
-            int team = atoi(Info_ValueForKey(CG_ConfigString(CS_PLAYERS + sp->client), "rt"));
-            if (team == TEAM_RED || team == TEAM_BLUE) {
-                sp->team = team;
-            }
+        if (cgs.gametype == GT_CA) {
+            CG_Q3ASetCAScore(sp);
         }
 #endif
     }
@@ -882,11 +885,11 @@ static void CG_ParseQ3ATeamScores(void) {
     int redScore = atoi(CG_ConfigString(CS_SCORES1));
     int blueScore = atoi(CG_ConfigString(CS_SCORES2));
 
-    cgs.q3aFreeze = atoi(CG_Q3ARawConfigString(Q3A_CS_OSP_FREEZE)) != 0;
+    cgs.q3aFreeze = cgs.gametype != GT_CA && atoi(CG_Q3ARawConfigString(Q3A_CS_OSP_FREEZE)) != 0;
     if (cgs.q3aFreeze && (redScore != cgs.scores1 || blueScore != cgs.scores2)) {
         cgs.q3aDstatusReceivedTime = 0;
     }
-    if (cgs.q3aFreeze || cgs.q3aClanArena) {
+    if (cgs.q3aFreeze || cgs.gametype == GT_CA) {
         sscanf(CG_ConfigString(CS_SCORES1), "%d %d", &redScore, &redAlive);
         sscanf(CG_ConfigString(CS_SCORES2), "%d %d", &blueScore, &blueAlive);
     }
@@ -899,6 +902,16 @@ static void CG_ParseQ3ATeamScores(void) {
     cgs.scores2 = blueScore;
     cgs.teamCountRed = redAlive;
     cgs.teamCountBlue = blueAlive;
+    if (cgs.gametype == GT_CA) {
+        // OSP restarts tied rounds without awarding a point.
+        cgs.roundNum = 1;
+        if (redScore >= 0 && blueScore >= 0 && redScore < 32768 && blueScore < 32768) {
+            cgs.roundNum += redScore + blueScore;
+            if (cgs.roundlimit > 0 && (redScore >= cgs.roundlimit || blueScore >= cgs.roundlimit)) {
+                --cgs.roundNum;
+            }
+        }
+    }
     if (oldGameType != CG_ScoreboardGameType()) {
         CG_SetEndScoreboardMenu();
     }
@@ -976,6 +989,15 @@ int CG_Q3AAliveTeamCount(int team) {
         return -1;
     }
     serverCount = team == TEAM_RED ? cgs.teamCountRed : cgs.teamCountBlue;
+    if (cgs.gametype == GT_CA && serverCount < 0) {
+        for (i = 0; i < MAX_CLIENTS; ++i) {
+            const clientInfo_t* ci = &cgs.clientinfo[i];
+            if (ci->team == team && CG_Q3ACAAlive(ci)) {
+                ++count;
+            }
+        }
+        return count;
+    }
     if (!cgs.q3aFreeze || (serverCount >= 0 && !CG_Q3AHasFreezeStatus())) {
         return serverCount;
     }
@@ -1044,10 +1066,7 @@ void CG_ParseServerinfo(void) {
     if (!cgs.q3aOspUserInfo) {
         cgs.q3aOspSent[0] = 0;
     }
-    cgs.q3aClanArena = cgs.gametype == Q3A_GT_OSP_CLAN_ARENA;
-    if (cgs.gametype == 4) {
-        cgs.gametype = GT_CTF;
-    } else if (cgs.gametype == 2) {
+    if (cgs.gametype == GT_SINGLE_PLAYER) {
         cgs.gametype = GT_FFA;
     }
 #endif
@@ -1065,6 +1084,11 @@ void CG_ParseServerinfo(void) {
     cgs.mercylimit = atoi(Info_ValueForKey(info, "mercylimit"));
     cgs.timelimit = atoi(Info_ValueForKey(info, "timelimit"));
     cgs.roundlimit = atoi(Info_ValueForKey(info, "roundlimit"));
+#ifdef CGAME_Q3A
+    if (cgs.gametype == GT_CA && !*Info_ValueForKey(info, "roundlimit")) {
+        cgs.roundlimit = cgs.fraglimit; // OSP mirrors roundlimit into serverinfo fraglimit.
+    }
+#endif
     cgs.roundtimelimit = atoi(Info_ValueForKey(info, "roundtimelimit"));
     cgs.roundWarmupDelay = atoi(Info_ValueForKey(info, "g_roundWarmupDelay"));
     cgs.startingHealth = atoi(Info_ValueForKey(info, "g_startingHealth"));
@@ -1112,9 +1136,17 @@ static void CG_ParseWarmup(void) {
 
     info = CG_ConfigString(CS_WARMUP);
 
-    warmup = atoi(Info_ValueForKey(info, "time"));
-
-    s = Info_ValueForKey(info, "g_gametype");
+#ifdef CGAME_Q3A
+    if (cgs.gametype == GT_CA) {
+        // OSP sends an integer deadline, including -1 while waiting for ready.
+        warmup = atoi(info);
+        s = "";
+    } else
+#endif
+    {
+        warmup = atoi(Info_ValueForKey(info, "time"));
+        s = Info_ValueForKey(info, "g_gametype");
+    }
     cg.warmupRound = 0;
     if (*s) {
         cg.warmupGametype = atoi(s);
@@ -1146,6 +1178,11 @@ static void CG_ParseWarmupInfo(void) {
     const char* info;
     int warmup;
 
+#ifdef CGAME_Q3A
+    if (cgs.gametype == GT_CA) {
+        return; // OSP has no separate QL round warmup configstring.
+    }
+#endif
     info = CG_ConfigString(CS_ROUND_WARMUP);
 
     warmup = atoi(Info_ValueForKey(info, "time"));
@@ -1562,6 +1599,17 @@ static void CG_ConfigStringModified(void) {
         }
 #endif
         CG_NewClientInfo(num - CS_PLAYERS);
+#ifdef CGAME_Q3A
+        // OSP sends deaths and returns through CS_PLAYERS between scores replies.
+        if (cgs.gametype == GT_CA) {
+            int row;
+            for (row = 0; row < cg.numScores; ++row) {
+                if (cg.scores[row].client == num - CS_PLAYERS) {
+                    CG_Q3ASetCAScore(&cg.scores[row]);
+                }
+            }
+        }
+#endif
         CG_BuildSpectatorString();
     } else if (num == CS_FLAGSTATUS) {
         if (cgs.gametype == GT_CTF) {

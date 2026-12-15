@@ -882,7 +882,7 @@ static void CG_GrenadeColor(const entityState_t* es, byte* color) {
 
 #ifdef CGAME_Q3A
     // Stock Q3A does not transmit a grenade owner.
-    owner = !cgs.q3aClanArena && (cgs.q3aPhysics.osp || cgs.q3aPhysics.q3msk)
+    owner = cgs.gametype != GT_CA && (cgs.q3aPhysics.osp || cgs.q3aPhysics.q3msk)
                 ? es->otherEntityNum : -1;
 #else
     owner = es->clientNum;

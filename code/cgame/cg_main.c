@@ -1302,7 +1302,7 @@ qboolean CG_LocalPlayerLeads(void) {
         return qfalse;
     }
 
-    if (cgs.gametype >= GT_FFA && (cgs.gametype <= GT_RACE || cgs.gametype == GT_RR)) {
+    if (cgs.gametype >= GT_FFA && (cgs.gametype < GT_TEAM || cgs.gametype == GT_RR)) {
         rank = cg.snap->ps.persistant[PERS_RANK];
         if (rank & RANK_TIED_FLAG) {
             return qfalse;
@@ -1541,7 +1541,7 @@ static void CG_RegisterSounds(void) {
         cgs.media.newHighScoreSound = trap_S_RegisterSound(CG_AnnouncerSound("new_high_score.ogg"), qfalse);
     }
 
-    if (cgs.gametype > GT_RACE) {
+    if (cgs.gametype >= GT_TEAM) {
         cgs.media.hitTeamSound = trap_S_RegisterSound("sound/feedback/hit_teammate.ogg", qfalse);
         cgs.media.returnYourTeamSound = trap_S_RegisterSound("sound/teamplay/flagreturn_yourteam.ogg", qfalse);
         cgs.media.returnOpponentSound = trap_S_RegisterSound("sound/teamplay/flagreturn_opponent.ogg", qfalse);
@@ -2433,6 +2433,15 @@ void CG_BuildSpectatorString(void) {
         ci = &cgs.clientinfo[list[i]];
 
         prefix = "";
+#ifdef CGAME_Q3A
+        if (cgs.gametype == GT_CA && ci->q3aSpectatorTeam) {
+            if (ci->q3aSpectatorTeam == TEAM_RED) {
+                prefix = ci->q3aCoach ? "^1RED Coach^7 " : "^1RED Spec^7 ";
+            } else {
+                prefix = ci->q3aCoach ? "^4BLUE Coach^7 " : "^4BLUE Spec^7 ";
+            }
+        }
+#endif
         if (cgs.gametype == GT_DUEL) {
             if (ci->specOnly) {
                 prefix = "^7(^5s^7)";
@@ -2881,6 +2890,17 @@ void CG_SetScoreSelection(void* p) {
     playerState_t* ps = &cg.snap->ps;
     int i;
 
+#ifdef CGAME_Q3A
+    if (cgs.gametype == GT_CA && cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR) {
+        cg.selectedScore = -1;
+        for (i = 0; i < cg.numScores; ++i) {
+            if (cg.scores[i].client == cg.clientNum) {
+                cg.selectedScore = i;
+                break;
+            }
+        }
+    } else
+#endif
     if (ps->persistant[PERS_TEAM] == TEAM_SPECTATOR) {
         cg.selectedScore = -1;
     } else {
@@ -3352,7 +3372,7 @@ static const char* CG_FeederItemText(float feederID, int index, int column, qhan
             }
 #endif
 #ifdef CGAME_Q3A
-            if (cgs.q3aClanArena && (team == TEAM_RED || team == TEAM_BLUE) && info->team == team) {
+            if (cgs.gametype == GT_CA && sp->alive && (team == TEAM_RED || team == TEAM_BLUE) && info->team == team) {
                 *handle = trap_R_RegisterShader(team == TEAM_RED ? "ui/assets/score/ca_arrow_red"
                                                                  : "ui/assets/score/ca_arrow_blue");
                 return "";

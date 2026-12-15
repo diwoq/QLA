@@ -25,33 +25,53 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 const char *gametypeShortNames[] = {
 	"ffa",
 	"duel",
+#ifdef CGAME_Q3A
+	"sp",
+	"tdm",
+	"ctf",
+	"ca",
+#else
 	"race",
 	"tdm",
 	"ca",
 	"ctf",
+#endif
 	"1f",
 	"ob",
 	"har",
 	"ft",
 	"dom",
 	"ad",
-	"rr"
+	"rr",
+#ifdef CGAME_Q3A
+	"race",
+#endif
 };
 
 const char *gametypeDisplayNames[] = {
 	"Free For All",
 	"Duel",
+#ifdef CGAME_Q3A
+	"Single Player",
+	"Team Deathmatch",
+	"Capture the Flag",
+	"Clan Arena",
+#else
 	"Race",
 	"Team Deathmatch",
 	"Clan Arena",
 	"Capture the Flag",
+#endif
 	"One Flag CTF",
 	"Overload",
 	"Harvester",
 	"Freeze Tag",
 	"Domination",
 	"Attack and Defend",
-	"Red Rover"
+	"Red Rover",
+#ifdef CGAME_Q3A
+	"Race",
+#endif
 };
 
 int bg_weaponReloadTime[WP_NUM_WEAPONS] = {

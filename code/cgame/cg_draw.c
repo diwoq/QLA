@@ -963,7 +963,7 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 	for (i = 0; i < count; i++) {
 		clientNum = sortedTeamPlayers[i];
 		ci = cgs.clientinfo + clientNum;
-		if (ci->infoValid && ci->team == cg.snap->ps.persistant[PERS_TEAM] && clientNum != skipClient) {
+		if (CG_TeamOverlayMember(ci, cg.snap->ps.persistant[PERS_TEAM]) && clientNum != skipClient) {
 			len = CG_DrawTextWidth(ci->name, size, CG_MenuTextByteLimit(ci->name, 20), 1);
 			plyrs++;
 			if (len > nameWidth) {
@@ -1053,7 +1053,7 @@ static float CG_DrawTeamOverlay(float y, qboolean right, qboolean upper) {
 			location = cent->currentState.location;
 #endif
 		}
-		if (!ci->infoValid || ci->team != cg.snap->ps.persistant[PERS_TEAM] || clientNum == skipClient) {
+		if (!CG_TeamOverlayMember(ci, cg.snap->ps.persistant[PERS_TEAM]) || clientNum == skipClient) {
 			continue;
 		}
 
@@ -3020,8 +3020,14 @@ void CG_DrawSpectator(float x, float y) {
 	if (!cg_drawSpecMessages.integer) {
 		return;
 	}
+#ifdef CGAME_Q3A
+	if (cgs.gametype == GT_CA && !cg.warmup && cg.snap->ps.pm_type == PM_SPECTATOR &&
+		!(cg.snap->ps.pm_flags & PMF_FOLLOW) && cgs.clientinfo[cg.clientNum].infoValid &&
+		cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR) {
+#else
 	if ((cgs.gametype == GT_CA || cgs.gametype == GT_AD) && cg.snap->ps.pm_type == PM_SPECTATOR &&
 		cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR) {
+#endif
 		CG_SetWidescreen(WIDESCREEN_CENTER);
 		w = CG_DrawTextWidth("Round In Progress", CG_CenterTextScale(0.35f), 0, 0);
 		CG_DrawText(320 - w / 2, CG_CenterTextY(60.0f, 0.35f, 0), 0, CG_CenterTextScale(0.35f), colorWhite,
