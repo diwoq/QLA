@@ -743,6 +743,7 @@ typedef struct {
     int warmupTurn;
     int warmupState;
     int lastAutoFireTime;
+    int lastOwnFiringTime;
 
     int itemPickup;
     int itemPickupLast;
@@ -967,6 +968,7 @@ typedef struct {
 
     qhandle_t lightningShader[NUM_LIGHTNING_SHADERS];
     qhandle_t lightningFadedShader[NUM_LIGHTNING_SHADERS];
+    qhandle_t lightningTintedShader[NUM_LIGHTNING_SHADERS];
 
     qhandle_t grapplingChainShader;
 
@@ -1877,7 +1879,8 @@ extern vmCvar_t cg_ambient;
 extern vmCvar_t ch_gameEvents;
 extern vmCvar_t ch_recordMessage;
 extern vmCvar_t cg_lightningOpacity;
-extern vmCvar_t cg_enemyLightningOpacity;
+extern vmCvar_t cg_lightningColor;
+extern vmCvar_t cg_drawAccuracy;
 extern vmCvar_t cg_demoSkipPauses;
 extern vmCvar_t cg_demoRecording;
 extern vmCvar_t cg_demoName;
@@ -2104,6 +2107,7 @@ int CG_PointContents(const vec3_t point, int passEntityNum);
 void CG_Trace(trace_t* result, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask);
 void CG_CapsuleTrace(trace_t* result, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask);
 void CG_PredictPlayerState(void);
+void CG_ResetPredictionCache(void);
 void CG_LoadDeferredPlayers(void);
 void CG_LoadAvatars(void);
 qhandle_t CG_PlayerAvatar(const clientInfo_t* ci);
@@ -2345,6 +2349,7 @@ void trap_Cvar_Register(vmCvar_t* vmCvar, const char* varName, const char* defau
 void trap_Cvar_RegisterRange(vmCvar_t* vmCvar, const char* varName, const char* defaultValue,
                              const char* minValue, const char* maxValue, int flags);
 void trap_Cvar_Update(vmCvar_t* vmCvar);
+int trap_Cvar_Generation(void);
 void trap_Cvar_Set(const char* var_name, const char* value);
 void trap_Cvar_VariableStringBuffer(const char* var_name, char* buffer, int bufsize);
 float trap_Cvar_VariableValue(const char* var_name);

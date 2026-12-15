@@ -860,6 +860,7 @@ static void CG_LoadWeapon(int weaponNum) {
             }
             for (i = 0; i < NUM_LIGHTNING_STYLES; i++) {
                 cgs.media.lightningFadedShader[i] = trap_R_RegisterShader(va("lightningBolt%iFaded", i + 1));
+                cgs.media.lightningTintedShader[i] = trap_R_RegisterShader(va("lightningBolt%iTinted", i + 1));
             }
             for (i = 0; i < NUM_OSP_LIGHTNING_STYLES; i++) {
                 cgs.media.lightningShader[NUM_LIGHTNING_STYLES + i] =
@@ -1126,26 +1127,15 @@ static void CG_CalculateWeaponPosition(vec3_t origin, vec3_t angles) {
     }
 }
 
-#define LIGHTNING_OPACITY_MIN_ENEMY 0.1f
-
 static float CG_LightningOpacity(int clientNum) {
-    int viewer = cg.predictedPlayerState.clientNum;
-    float opacity, least = 0.0f;
+    float opacity;
 
-    if (clientNum < 0 || clientNum >= MAX_CLIENTS) {
+    if (clientNum < 0 || clientNum >= MAX_CLIENTS || clientNum != cg.predictedPlayerState.clientNum) {
         return 1.0f;
     }
-    if (clientNum == viewer) {
-        opacity = (cg_lightningStyle.integer == 6) ? 0.0f : cg_lightningOpacity.value;
-    } else if (cgs.gametype < GT_TEAM || cgs.clientinfo[clientNum].team != cgs.clientinfo[viewer].team ||
-               cg.predictedPlayerState.persistant[PERS_TEAM] == TEAM_SPECTATOR) {
-        opacity = cg_enemyLightningOpacity.value;
-        least = LIGHTNING_OPACITY_MIN_ENEMY;
-    } else {
-        return 1.0f;
-    }
-    if (opacity < least) {
-        return least;
+    opacity = (cg_lightningStyle.integer == 6) ? 0.0f : cg_lightningOpacity.value;
+    if (opacity < 0.0f) {
+        return 0.0f;
     }
     return opacity > 1.0f ? 1.0f : opacity;
 }
@@ -1244,7 +1234,24 @@ static void CG_LightningBolt(centity_t* cent, vec3_t origin) {
     beam.customShader = cgs.media.lightningShader[style];
 
     opacity = CG_LightningOpacity(cent->currentState.number);
-    if (opacity < 1.0f && cgs.media.lightningFadedShader[style]) {
+    if (cg_lightningColor.integer && cent->currentState.number == cg.predictedPlayerState.clientNum &&
+        style < NUM_LIGHTNING_STYLES && cgs.media.lightningTintedShader[style]) {
+        unsigned int color = (unsigned int)cg_lightningColor.integer;
+        float wave = 1.0f;
+        int c, k;
+
+        if (style == 0 || style == 2) {
+            wave = 1.0f + 0.5f * sin(cg.time * 0.001f * 7.1f * 2.0f * M_PI);
+        } else if (style == 4) {
+            wave = 1.0f + 0.1f * sin(cg.time * 0.001f * 3.0f * 2.0f * M_PI);
+        }
+        beam.customShader = cgs.media.lightningTintedShader[style];
+        for (k = 0; k < 3; k++) {
+            c = (int)(((color >> (24 - k * 8)) & 0xff) * wave);
+            beam.shaderRGBA[k] = (byte)(c > 255 ? 255 : c < 0 ? 0 : c);
+        }
+        beam.shaderRGBA[3] = (byte)((color & 0xff) * opacity);
+    } else if (opacity < 1.0f && cgs.media.lightningFadedShader[style]) {
         beam.customShader = cgs.media.lightningFadedShader[style];
         beam.shaderRGBA[0] = 255;
         beam.shaderRGBA[1] = 255;

@@ -382,6 +382,7 @@ ifeq ($(PLATFORM),darwin)
   endif
 
   LDFLAGS += -mmacosx-version-min=$(MACOSX_VERSION_MIN)
+  LDFLAGS += -Wl,-headerpad_max_install_names
   BASE_CFLAGS += -mmacosx-version-min=$(MACOSX_VERSION_MIN) \
                  -DMAC_OS_X_VERSION_MIN_REQUIRED=$(MAC_OS_X_VERSION_MIN_REQUIRED)
 

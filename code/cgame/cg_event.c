@@ -337,6 +337,8 @@ static void CG_Obituary(const entityState_t* ent, int mod, qboolean isQ3AThaw) {
         case MOD_THAW:
             if (attacker == ENTITYNUM_WORLD || attacker < 0 || attacker >= MAX_CLIENTS) {
                 message = "was auto-thawed";
+            } else {
+                message = NULL;
             }
             break;
         default:

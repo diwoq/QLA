@@ -91,3 +91,100 @@ lightningBolt5Faded
 		alphagen entity
 	}
 }
+
+lightningBolt1Tinted
+{
+	nopicmip
+	novlcollapse
+	cull none
+	{
+		map gfx/misc/lightning3new.tga
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen entity
+		alphagen entity
+		tcmod scale 2 1
+		tcMod scroll -5 0
+	}
+	{
+		map gfx/misc/lightning3new.tga
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen entity
+		alphagen entity
+		tcmod scale -1.3 -1
+		tcMod scroll -7.2 0
+	}
+}
+
+lightningBolt2Tinted
+{
+	nopicmip
+	novlcollapse
+	cull none
+	{
+		map gfx/misc/lightning2.jpg
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen entity
+		alphagen entity
+		tcMod scale 1.5 1
+		tcMod scroll -1.8 0
+	}
+	{
+		map gfx/misc/lightning2.jpg
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen entity
+		alphagen entity
+		tcMod scale -1.5 -1
+		tcMod scroll -4 0
+	}
+}
+
+lightningBolt3Tinted
+{
+	nopicmip
+	novlcollapse
+	cull none
+	{
+		map gfx/misc/lightning3.tga
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen entity
+		alphagen entity
+		tcmod scale 2 1
+		tcMod scroll -5 0
+	}
+	{
+		map gfx/misc/lightning3.tga
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen entity
+		alphagen entity
+		tcmod scale -1.3 -1
+		tcMod scroll -7.2 0
+	}
+}
+
+lightningBolt4Tinted
+{
+	nopicmip
+	novlcollapse
+	cull disable
+	{
+		map gfx/misc/lightning4.tga
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen entity
+		alphagen entity
+		tcMod scale 4 1
+		tcMod scroll -4 0
+	}
+}
+
+lightningBolt5Tinted
+{
+	nopicmip
+	novlcollapse
+	cull disable
+	{
+		map gfx/misc/lightning5.tga
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen entity
+		alphagen entity
+	}
+}

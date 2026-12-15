@@ -339,20 +339,76 @@ void G_AddPredictableEvent(gentity_t* ent, int event, int eventParm) {
     BG_AddPredictableEventToPlayerstate(event, eventParm, &ent->client->ps);
 }
 
+#define PENDING_EVENTS 4
+
+static int pendingEvents[MAX_CLIENTS][PENDING_EVENTS][2];
+static int pendingCount[MAX_CLIENTS];
+
+static qboolean G_ExternalUnsent(const gentity_t* ent) {
+    return (qboolean)(ent->client->ps.externalEvent && ent->eventTime >= level.time - level.frametime);
+}
+
+static void G_PutExternal(gentity_t* ent, int event, int eventParm) {
+    int bits = ent->client->ps.externalEvent & EV_EVENT_BITS;
+
+    bits = (bits + EV_EVENT_BIT1) & EV_EVENT_BITS;
+    ent->client->ps.externalEvent = event | bits;
+    ent->client->ps.externalEventParm = eventParm;
+    ent->eventTime = level.time;
+}
+
+void G_ClearPendingEvents(int clientNum) {
+    if (clientNum >= 0 && clientNum < MAX_CLIENTS) {
+        pendingCount[clientNum] = 0;
+    }
+}
+
+void G_FlushPendingEvents(void) {
+    gentity_t* ent;
+    int i, k;
+
+    for (i = 0; i < MAX_CLIENTS && i < level.maxclients; i++) {
+        if (!pendingCount[i]) {
+            continue;
+        }
+        ent = &g_entities[i];
+        if (!ent->inuse || !ent->client || ent->client->pers.connected != CON_CONNECTED) {
+            pendingCount[i] = 0;
+            continue;
+        }
+        if (G_ExternalUnsent(ent)) {
+            continue;
+        }
+        G_PutExternal(ent, pendingEvents[i][0][0], pendingEvents[i][0][1]);
+        for (k = 1; k < pendingCount[i]; k++) {
+            pendingEvents[i][k - 1][0] = pendingEvents[i][k][0];
+            pendingEvents[i][k - 1][1] = pendingEvents[i][k][1];
+        }
+        pendingCount[i]--;
+    }
+}
+
 void G_AddEvent(gentity_t* ent, int event, int eventParm) {
     int bits;
 
     if (ent->client) {
-        bits = ent->client->ps.externalEvent & EV_EVENT_BITS;
-        bits = (bits + EV_EVENT_BIT1) & EV_EVENT_BITS;
-        ent->client->ps.externalEvent = event | bits;
-        ent->client->ps.externalEventParm = eventParm;
-    } else {
-        bits = ent->s.event & EV_EVENT_BITS;
-        bits = (bits + EV_EVENT_BIT1) & EV_EVENT_BITS;
-        ent->s.event = event | bits;
-        ent->s.eventParm = eventParm;
+        int n = (int)(ent - g_entities);
+
+        if (n >= 0 && n < MAX_CLIENTS && (pendingCount[n] || G_ExternalUnsent(ent))) {
+            if (pendingCount[n] < PENDING_EVENTS) {
+                pendingEvents[n][pendingCount[n]][0] = event;
+                pendingEvents[n][pendingCount[n]][1] = eventParm;
+                pendingCount[n]++;
+            }
+            return;
+        }
+        G_PutExternal(ent, event, eventParm);
+        return;
     }
+    bits = ent->s.event & EV_EVENT_BITS;
+    bits = (bits + EV_EVENT_BIT1) & EV_EVENT_BITS;
+    ent->s.event = event | bits;
+    ent->s.eventParm = eventParm;
     ent->eventTime = level.time;
 }
 

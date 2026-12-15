@@ -258,6 +258,8 @@ static const cmdHelp_t cmdHelp[] = {
     {"changeVectors", "prints how often each network field changes, for the delta tables"},
     {"openupdate", "opens the download page of the newer version found at startup, if there is one"},
     {"openhudfolder", "opens the folder where your HUDs are saved, to add or take out HUD files"},
+    {"cm360", "sets the sensitivity by the centimeters the mouse travels for a full turn\n"
+              "usage: cm360 <cm per 360> <mouse DPI>; with m_cpi set the DPI is not needed, and with no arguments it shows the current value"},
     {"frametimes", "measures the real time between frames, in microseconds\n"
                    "usage: frametimes [frames]\n"
                    "this is what says whether something made the game smoother; com_speeds\n"

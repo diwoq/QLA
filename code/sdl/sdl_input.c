@@ -105,7 +105,7 @@ static keyNum_t IN_TranslateSDLToQ3Key(const SDL_KeyboardEvent* keysym, qboolean
         default: break;
     }
 
-    if (kpDigit && (keysym->mod & SDL_KMOD_NUM)) {
+    if (kpDigit && (keysym->mod & SDL_KMOD_NUM) && (Key_GetCatcher() & (KEYCATCH_CONSOLE | KEYCATCH_UI | KEYCATCH_MESSAGE))) {
         key = kpDigit;
     } else if (keysym->scancode >= SDL_SCANCODE_1 && keysym->scancode <= SDL_SCANCODE_0) {
         if (keysym->scancode == SDL_SCANCODE_0)
@@ -928,6 +928,7 @@ static void IN_ProcessEvents(void) {
     SDL_Event e;
     keyNum_t key = 0;
     static keyNum_t lastKeyDown = 0;
+    static keyNum_t keyDownNum[SDL_SCANCODE_COUNT];
 
     if (!SDL_WasInit(SDL_INIT_VIDEO))
         return;
@@ -947,6 +948,9 @@ static void IN_ProcessEvents(void) {
                 if ((key = IN_TranslateSDLToQ3Key(&e.key, qtrue)))
                     Com_QueueEvent(in_eventTime, SE_KEY, key, qtrue, 0, NULL);
 
+                if (e.key.scancode < SDL_SCANCODE_COUNT)
+                    keyDownNum[e.key.scancode] = key;
+
                 if (key == K_CONSOLE)
                     IN_ClearDeadKey();
 
@@ -959,7 +963,10 @@ static void IN_ProcessEvents(void) {
                 break;
 
             case SDL_EVENT_KEY_UP:
-                if ((key = IN_TranslateSDLToQ3Key(&e.key, qfalse))) {
+                key = IN_TranslateSDLToQ3Key(&e.key, qfalse);
+                if (e.key.scancode < SDL_SCANCODE_COUNT && keyDownNum[e.key.scancode])
+                    key = keyDownNum[e.key.scancode];
+                if (key) {
                     qboolean repeatRelease = qfalse;
 
                     if (Key_GetCatcher() == 0) {
@@ -971,8 +978,11 @@ static void IN_ProcessEvents(void) {
                             repeatRelease = qtrue;
                     }
 
-                    if (!repeatRelease)
+                    if (!repeatRelease) {
                         Com_QueueEvent(in_eventTime, SE_KEY, key, qfalse, 0, NULL);
+                        if (e.key.scancode < SDL_SCANCODE_COUNT)
+                            keyDownNum[e.key.scancode] = 0;
+                    }
                 }
 
                 lastKeyDown = 0;
@@ -1338,6 +1348,10 @@ static void IN_HookWindow(qboolean hook) {
                                                               SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL)
                                : NULL;
 
+        if (in_hwnd && in_hwnd != hwnd) {
+            in_hwnd = NULL;
+            in_sdlWndProc = NULL;
+        }
         if (hwnd && !in_hwnd) {
             in_sdlWndProc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)IN_SizingWndProc);
             if (in_sdlWndProc) {
@@ -1347,9 +1361,9 @@ static void IN_HookWindow(qboolean hook) {
     } else if (in_hwnd) {
         if ((WNDPROC)GetWindowLongPtrW(in_hwnd, GWLP_WNDPROC) == IN_SizingWndProc) {
             SetWindowLongPtrW(in_hwnd, GWLP_WNDPROC, (LONG_PTR)in_sdlWndProc);
+            in_hwnd = NULL;
+            in_sdlWndProc = NULL;
         }
-        in_hwnd = NULL;
-        in_sdlWndProc = NULL;
     }
 }
 
@@ -1408,6 +1422,49 @@ static void IN_WinKeyStop(void) {
     in_winKeyStop = NULL;
 }
 
+static void IN_ShortcutKeys(qboolean off) {
+    static int state = -1;
+    static STICKYKEYS sticky = {sizeof(STICKYKEYS), 0};
+    static TOGGLEKEYS toggle = {sizeof(TOGGLEKEYS), 0};
+    static FILTERKEYS filter = {sizeof(FILTERKEYS), 0};
+
+    if (state < 0) {
+        if (!off) {
+            return;
+        }
+        SystemParametersInfoW(SPI_GETSTICKYKEYS, sizeof(sticky), &sticky, 0);
+        SystemParametersInfoW(SPI_GETTOGGLEKEYS, sizeof(toggle), &toggle, 0);
+        SystemParametersInfoW(SPI_GETFILTERKEYS, sizeof(filter), &filter, 0);
+        state = 0;
+    }
+    if ((int)off == state) {
+        return;
+    }
+    state = off;
+    if (off) {
+        STICKYKEYS stickyOff = sticky;
+        TOGGLEKEYS toggleOff = toggle;
+        FILTERKEYS filterOff = filter;
+
+        if (!(stickyOff.dwFlags & SKF_STICKYKEYSON)) {
+            stickyOff.dwFlags &= ~(SKF_HOTKEYACTIVE | SKF_CONFIRMHOTKEY);
+            SystemParametersInfoW(SPI_SETSTICKYKEYS, sizeof(stickyOff), &stickyOff, 0);
+        }
+        if (!(toggleOff.dwFlags & TKF_TOGGLEKEYSON)) {
+            toggleOff.dwFlags &= ~(TKF_HOTKEYACTIVE | TKF_CONFIRMHOTKEY);
+            SystemParametersInfoW(SPI_SETTOGGLEKEYS, sizeof(toggleOff), &toggleOff, 0);
+        }
+        if (!(filterOff.dwFlags & FKF_FILTERKEYSON)) {
+            filterOff.dwFlags &= ~(FKF_HOTKEYACTIVE | FKF_CONFIRMHOTKEY);
+            SystemParametersInfoW(SPI_SETFILTERKEYS, sizeof(filterOff), &filterOff, 0);
+        }
+    } else {
+        SystemParametersInfoW(SPI_SETSTICKYKEYS, sizeof(sticky), &sticky, 0);
+        SystemParametersInfoW(SPI_SETTOGGLEKEYS, sizeof(toggle), &toggle, 0);
+        SystemParametersInfoW(SPI_SETFILTERKEYS, sizeof(filter), &filter, 0);
+    }
+}
+
 static void IN_WinKeyFrame(void) {
     const qboolean want = (winkey_disable->integer != 0) ? qtrue : qfalse;
 
@@ -1426,6 +1483,7 @@ static void IN_WinKeyFrame(void) {
 
     InterlockedExchange(&in_winKeyActive,
                         (want && SDL_window && (SDL_GetWindowFlags(SDL_window) & SDL_WINDOW_INPUT_FOCUS)) ? 1 : 0);
+    IN_ShortcutKeys((SDL_window && (SDL_GetWindowFlags(SDL_window) & SDL_WINDOW_INPUT_FOCUS)) ? qtrue : qfalse);
 }
 #endif
 
@@ -1528,6 +1586,7 @@ void IN_Shutdown(void) {
 #ifdef _WIN32
     IN_HookWindow(qfalse);
     IN_WinKeyStop();
+    IN_ShortcutKeys(qfalse);
 #endif
 
     SDL_StopTextInput(SDL_window);

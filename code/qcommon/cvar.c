@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 cvar_t* cvar_vars = NULL;
 cvar_t* cvar_cheats;
 int cvar_modifiedFlags;
+static int cvar_generation;
 
 #define MAX_CVARS 8192
 cvar_t cvar_indexes[MAX_CVARS];
@@ -32,6 +33,10 @@ int cvar_numIndexes;
 
 #define FILE_HASH_SIZE 256
 static cvar_t* hashTable[FILE_HASH_SIZE];
+
+int Cvar_Generation(void) {
+    return cvar_generation;
+}
 
 static void Cvar_ComputeNumeric(cvar_t* var) {
     const char* s = var->string;
@@ -354,6 +359,7 @@ cvar_t* Cvar_Get(const char* var_name, const char* var_value, int flags) {
     var->string = CopyString(var_value);
     var->modified = qtrue;
     var->modificationCount = 1;
+    cvar_generation++;
     Cvar_ComputeNumeric(var);
     var->resetString = CopyString(var_value);
     var->validate = qfalse;
@@ -548,6 +554,7 @@ cvar_t* Cvar_Set2(const char* var_name, const char* value, qboolean force) {
             var->latchedString = CopyString(Cvar_RangeValue(var, value));
             var->modified = qtrue;
             var->modificationCount++;
+            cvar_generation++;
             return var;
         }
     } else {
@@ -562,6 +569,7 @@ cvar_t* Cvar_Set2(const char* var_name, const char* value, qboolean force) {
 
     var->modified = qtrue;
     var->modificationCount++;
+    cvar_generation++;
 
     Z_Free(var->string);
 

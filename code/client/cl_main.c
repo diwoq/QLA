@@ -793,6 +793,8 @@ static int		demoStretchAt[MAX_DEMO_STRETCHES];
 static int		demoStretches;
 static int		demoStretch;
 static int		demoLastSnap = -1;
+#define DEMO_SEEK_STEP 1000
+
 static int		demoSeekTarget = -1;
 static int		demoSeekStretch;
 static qboolean	demoSeekRestart;
@@ -1315,13 +1317,22 @@ void CL_DemoSeekApply(void) {
 		}
 	}
 	if (demoSeekTarget >= 0) {
+		qboolean last = qfalse;
+
 		if (demoStretch < demoSeekStretch && demoStretch < demoStretches) {
 			target = demoStretchStart[demoStretch] + demoStretchLength[demoStretch] + 1000;
 		} else {
 			target = demoStretch == demoSeekStretch ? demoSeekTarget : cl.serverTime;
-			demoSeekTarget = -1;
+			last = qtrue;
 		}
 		ahead = target - cl.serverTime;
+		if (ahead > DEMO_SEEK_STEP) {
+			ahead = DEMO_SEEK_STEP;
+			last = qfalse;
+		}
+		if (last) {
+			demoSeekTarget = -1;
+		}
 		if (ahead > 0) {
 			cl.serverTimeDelta += ahead;
 			cl.serverTime += ahead;
@@ -2060,6 +2071,12 @@ void CL_ResolutionChanged(void) {
     }
 }
 
+static qboolean cl_keepWindow;
+
+static qboolean CL_KeepWindow(void) {
+    return cl_keepWindow;
+}
+
 void CL_Vid_Restart_f(void) {
     if (Cmd_Argc() > 1 && !Q_stricmp(Cmd_Argv(1), "fast") && cls.rendererStarted &&
         !Cvar_VariableIntegerValue("r_noFastRestart") && re.ApplyVideoMode &&
@@ -2087,6 +2104,7 @@ void CL_Vid_Restart_f(void) {
 
         CL_ShutdownUI();
         CL_ShutdownCGame();
+        cl_keepWindow = qtrue;
         CL_ShutdownRef();
         CL_ResetPureClientAtServer();
         FS_ClearPakReferences(FS_UI_REF | FS_CGAME_REF);
@@ -2101,6 +2119,7 @@ void CL_Vid_Restart_f(void) {
         CL_InitRef();
 
         CL_StartHunkUsers(qfalse);
+        cl_keepWindow = qfalse;
 
         if (clc.state > CA_CONNECTED && clc.state != CA_CINEMATIC) {
             cls.cgameStarted = qtrue;
@@ -3569,6 +3588,13 @@ void CL_LowLatencyWait(void) {
     }
 }
 
+qboolean CL_InPlay(void) {
+    if (!com_cl_running || !com_cl_running->integer || clc.state != CA_ACTIVE) {
+        return qfalse;
+    }
+    return (qboolean)!(Key_GetCatcher() & (KEYCATCH_CONSOLE | KEYCATCH_UI));
+}
+
 qboolean CL_SubMsecFrames(void) {
     if (!com_cl_running || !com_cl_running->integer || clc.state != CA_ACTIVE) {
         return qfalse;
@@ -4071,6 +4097,7 @@ void CL_InitRef(void) {
     ri.Sys_GLimpSafeInit = Sys_GLimpSafeInit;
     ri.Sys_GLimpInit = Sys_GLimpInit;
     ri.Sys_LowPhysicalMemory = Sys_LowPhysicalMemory;
+    ri.KeepWindow = CL_KeepWindow;
 
     ret = GetRefAPI(REF_API_VERSION, &ri);
 

@@ -62,6 +62,10 @@ void trap_Cvar_Update(vmCvar_t* vmCvar) {
     syscall(CG_CVAR_UPDATE, vmCvar);
 }
 
+int trap_Cvar_Generation(void) {
+    return syscall(CG_CVAR_GENERATION);
+}
+
 void trap_Cvar_Set(const char* var_name, const char* value) {
     syscall(CG_CVAR_SET, var_name, value);
 }

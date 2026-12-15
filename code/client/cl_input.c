@@ -825,9 +825,12 @@ void CL_CreateNewCommands(void) {
         int last = cl.cmds[cl.cmdNumber & CMD_MASK].serverTime;
         int maxfps = com_maxfps->integer;
         qboolean fixed = (maxfps <= 0 || maxfps > 250) ? (qboolean)!cl_cmdPerFrame->integer : (qboolean)(maxfps < 30);
+        qboolean fire = (qboolean)(((cmd.buttons | cl_pendingButtons) & BUTTON_ATTACK) &&
+                                   !(cl.cmds[cl.cmdNumber & CMD_MASK].buttons & BUTTON_ATTACK) && credit >= -CL_CMD_MSEC);
 
         if (cmd.serverTime >= last &&
-            (cmd.serverTime == last || (fixed && (cmd.serverTime - last < CL_CMD_MSEC || credit < CL_CMD_MSEC_MIN)))) {
+            (cmd.serverTime == last ||
+             (fixed && !fire && (cmd.serverTime - last < CL_CMD_MSEC || credit < CL_CMD_MSEC_MIN)))) {
             cl_pendingButtons |= cmd.buttons;
             if (cmd.upmove) {
                 cl_pendingUp = cmd.upmove;
@@ -840,7 +843,7 @@ void CL_CreateNewCommands(void) {
             cl_pendingValid = qtrue;
             return;
         }
-        if (fixed && cmd.serverTime > last) {
+        if (fixed && cmd.serverTime > last && !(fire && cmd.serverTime - last < CL_CMD_MSEC)) {
             steps = (cmd.serverTime - last) / CL_CMD_MSEC;
             cmd.serverTime = last + steps * CL_CMD_MSEC;
             if (steps > CL_CMD_SPLIT_MAX) {
@@ -1045,6 +1048,47 @@ void CL_SendCmd(void) {
     CL_WritePacket();
 }
 
+static void CL_Cm360_f(void) {
+    float yaw = fabs(m_yaw->value);
+    float cm, dpi, sens;
+
+    if (yaw <= 0.0f) {
+        Com_Printf("m_yaw is 0\n");
+        return;
+    }
+    if (Cmd_Argc() < 2) {
+        if (m_cpi->value != 0.0f && cl_sensitivity->value > 0.0f) {
+            Com_Printf("Sensitivity: %.2f cm/360\n", 360.0f / (cl_sensitivity->value * yaw));
+        } else {
+            Com_Printf("usage: cm360 <cm per 360> <mouse DPI>\n");
+        }
+        return;
+    }
+    cm = atof(Cmd_Argv(1));
+    dpi = Cmd_Argc() > 2 ? atof(Cmd_Argv(2)) : 0.0f;
+    if (cm <= 0.0f) {
+        Com_Printf("usage: cm360 <cm per 360> <mouse DPI>\n");
+        return;
+    }
+    if (m_cpi->value != 0.0f) {
+        sens = 360.0f / (cm * yaw);
+    } else if (dpi > 0.0f) {
+        sens = 360.0f * 2.54f / (cm * dpi * yaw);
+    } else {
+        Com_Printf("your mouse DPI is needed: cm360 %g <mouse DPI>\n", cm);
+        return;
+    }
+    Cvar_Set("sensitivity", va("%.4g", sens));
+    if (m_cpi->value != 0.0f) {
+        Com_Printf("Sensitivity: %s (%g cm/360)\n", Cvar_VariableString("sensitivity"), cm);
+    } else {
+        Com_Printf("Sensitivity: %s (%g cm/360 at %g DPI)\n", Cvar_VariableString("sensitivity"), cm, dpi);
+    }
+    if (cl_mouseAccel->value != 0.0f) {
+        Com_Printf("cl_mouseAccel is on: the distance is for slow movements and shrinks as you move faster\n");
+    }
+}
+
 void CL_InitInput(void) {
     Cmd_AddCommand("centerview", IN_CenterView);
 
@@ -1054,6 +1098,7 @@ void CL_InitInput(void) {
     Cmd_AddCommand("-movedown", IN_DownUp);
     Cmd_AddCommand("+left", IN_LeftDown);
     Cmd_AddCommand("-left", IN_LeftUp);
+    Cmd_AddCommand("cm360", CL_Cm360_f);
     Cmd_AddCommand("+right", IN_RightDown);
     Cmd_AddCommand("-right", IN_RightUp);
     Cmd_AddCommand("+forward", IN_ForwardDown);
@@ -1121,6 +1166,7 @@ void CL_ShutdownInput(void) {
     Cmd_RemoveCommand("-movedown");
     Cmd_RemoveCommand("+left");
     Cmd_RemoveCommand("-left");
+    Cmd_RemoveCommand("cm360");
     Cmd_RemoveCommand("+right");
     Cmd_RemoveCommand("-right");
     Cmd_RemoveCommand("+forward");

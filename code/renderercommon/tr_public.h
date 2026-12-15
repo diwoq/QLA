@@ -178,6 +178,7 @@ typedef struct {
     char** (*FS_ListQLShaders)(const char* extension, int* numfiles);
     long (*FS_ReadQLShader)(const char* name, void** buf);
     void (*FS_SetQLShaderImageSource)(qboolean enabled);
+    qboolean (*KeepWindow)(void);
 } refimport_t;
 
 #ifdef USE_RENDERER_DLOPEN

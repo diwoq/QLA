@@ -36,7 +36,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define STEAMPATH_APPID         "282440"
 
 #ifndef PRODUCT_VERSION
-#define PRODUCT_VERSION "3.1.6-preview-2"
+#define PRODUCT_VERSION "4.0.0-preview-3"
 #endif
 
 #ifndef PRODUCT_DATE
@@ -1062,6 +1062,7 @@ typedef enum {
 } connstate_t;
 
 #define DEFAULT_FONT "fonts/handelgothic.ttf"
+#define DEFAULT_FONT_CYRILLIC "fonts/zerogothic-cyrillic.ttf"
 #define DEFAULT_SANS_FONT "fonts/notosans-regular.ttf"
 #define DEFAULT_MONO_FONT "fonts/droidsansmono.ttf"
 #define TEXT_LITERAL 0x40000000

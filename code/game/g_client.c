@@ -1651,6 +1651,7 @@ void ClientDisconnect(int clientNum) {
     gclient_t* cl;
 
     ent = g_entities + clientNum;
+    G_ClearPendingEvents(clientNum);
 
     if (g_lagHaxMs.integer != 0 && g_lagHaxHistory.integer != 0) {
         HAX_Clear(ent);

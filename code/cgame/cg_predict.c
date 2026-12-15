@@ -381,6 +381,104 @@ static void CG_TouchTriggerPrediction(void) {
     }
 }
 
+static struct {
+    qboolean valid;
+    int lastCmd;
+    int lastCmdTime;
+    int physicsTime;
+    int tracemask;
+    int noFootsteps;
+    qboolean retailBobCycle;
+    qboolean legacyBobCycle;
+    playerState_t start;
+    playerState_t end;
+} cg_predCache;
+
+void CG_ResetPredictionCache(void) {
+    cg_predCache.valid = qfalse;
+}
+
+static qboolean CG_BoxesTouch(const vec3_t amins, const vec3_t amaxs, const vec3_t bmins, const vec3_t bmaxs) {
+    return (qboolean)(amins[0] <= bmaxs[0] && amaxs[0] >= bmins[0] && amins[1] <= bmaxs[1] && amaxs[1] >= bmins[1] &&
+                      amins[2] <= bmaxs[2] && amaxs[2] >= bmins[2]);
+}
+
+static qboolean CG_EntityNearPath(const centity_t* cent, const vec3_t mins, const vec3_t maxs, float extra) {
+    const entityState_t* ent = &cent->currentState;
+    vec3_t emins, emaxs;
+    int i;
+
+    if (ent->solid == SOLID_BMODEL || ent->eType == ET_PUSH_TRIGGER || ent->eType == ET_TELEPORT_TRIGGER) {
+        return qfalse;
+    }
+    for (i = 0; i < 3; i++) {
+        emins[i] = cent->lerpOrigin[i] - extra;
+        emaxs[i] = cent->lerpOrigin[i] + extra;
+    }
+    if (CG_BoxesTouch(mins, maxs, emins, emaxs)) {
+        return qtrue;
+    }
+    for (i = 0; i < 3; i++) {
+        emins[i] = cg_clipOrigin[ent->number][i] - extra;
+        emaxs[i] = cg_clipOrigin[ent->number][i] + extra;
+    }
+    return CG_BoxesTouch(mins, maxs, emins, emaxs);
+}
+
+static qboolean CG_PredictionAreaClear(const playerState_t* a, const playerState_t* b) {
+    vec3_t mins, maxs;
+    float speed, margin;
+    int i, dt;
+
+    dt = b->commandTime - a->commandTime;
+    if (dt < 0 || dt > 1000) {
+        return qfalse;
+    }
+    speed = VectorLength(a->velocity);
+    if (VectorLength(b->velocity) > speed) {
+        speed = VectorLength(b->velocity);
+    }
+    margin = 96.0f + (speed * 1.5f + 600.0f) * dt * 0.001f;
+    for (i = 0; i < 3; i++) {
+        mins[i] = (a->origin[i] < b->origin[i] ? a->origin[i] : b->origin[i]) - margin;
+        maxs[i] = (a->origin[i] > b->origin[i] ? a->origin[i] : b->origin[i]) + margin;
+    }
+    if (Distance(a->origin, b->origin) > margin * 2.0f) {
+        return qfalse;
+    }
+    for (i = 0; i < cg_numSolidEntities; i++) {
+        if (CG_EntityNearPath(cg_solidEntities[i], mins, maxs, 96.0f)) {
+            return qfalse;
+        }
+    }
+    for (i = 0; i < cg_numTriggerEntities; i++) {
+        if (CG_EntityNearPath(cg_triggerEntities[i], mins, maxs, 96.0f)) {
+            return qfalse;
+        }
+    }
+    return qtrue;
+}
+
+static qboolean CG_PredictionCacheUsable(int current) {
+    usercmd_t cmd;
+
+    if (!cg_predCache.valid || cg_predCache.lastCmd > current || current - cg_predCache.lastCmd >= CMD_BACKUP - 1) {
+        return qfalse;
+    }
+    if (cg_predCache.physicsTime != cg.physicsTime || cg_predCache.tracemask != cg_pmove.tracemask ||
+        cg_predCache.noFootsteps != cg_pmove.noFootsteps || cg_predCache.retailBobCycle != cg_pmove.retailBobCycle ||
+        cg_predCache.legacyBobCycle != cg_pmove.legacyBobCycle) {
+        return qfalse;
+    }
+    if (!trap_GetUserCmd(cg_predCache.lastCmd, &cmd) || cmd.serverTime != cg_predCache.lastCmdTime) {
+        return qfalse;
+    }
+    if (memcmp(&cg_predCache.start, &cg.predictedPlayerState, sizeof(playerState_t))) {
+        return qfalse;
+    }
+    return CG_PredictionAreaClear(&cg_predCache.start, &cg_predCache.end);
+}
+
 static int cg_railShotTime;
 
 static void CG_CheckRailShot(int eventSequence) {
@@ -532,6 +630,8 @@ void CG_PredictPlayerState(void) {
     int stepBase;
     int eventBase;
     const playerState_t* base;
+    int lastRun;
+    int firstCmd;
 
     cg.hyperspace = qfalse;
 
@@ -617,11 +717,21 @@ void CG_PredictPlayerState(void) {
 
     moved = qfalse;
     checked = qfalse;
-    for (cmdNum = current - CMD_BACKUP + 1; cmdNum <= current; cmdNum++) {
+    lastRun = 0;
+    firstCmd = current - CMD_BACKUP + 1;
+    if (CG_PredictionCacheUsable(current)) {
+        cg.predictedPlayerState = cg_predCache.end;
+        moved = (qboolean)(cg_predCache.end.commandTime > cg_predCache.start.commandTime);
+        lastRun = cg_predCache.lastCmd;
+        firstCmd = lastRun + 1;
+    } else {
+        cg_predCache.valid = qfalse;
+        cg_predCache.start = cg.predictedPlayerState;
+    }
+    for (cmdNum = firstCmd; cmdNum <= current; cmdNum++) {
         if (!trap_GetUserCmd(cmdNum, &cg_pmove.cmd)) {
             continue;
         }
-
 
         if (cg_pmove.cmd.serverTime <= cg.predictedPlayerState.commandTime) {
             continue;
@@ -650,7 +760,24 @@ void CG_PredictPlayerState(void) {
         }
 
         CG_TouchTriggerPrediction();
+        lastRun = cmdNum;
+    }
 
+    if (lastRun && !cg.hyperspace) {
+        usercmd_t lastCmd;
+
+        trap_GetUserCmd(lastRun, &lastCmd);
+        cg_predCache.valid = qtrue;
+        cg_predCache.lastCmd = lastRun;
+        cg_predCache.lastCmdTime = lastCmd.serverTime;
+        cg_predCache.physicsTime = cg.physicsTime;
+        cg_predCache.tracemask = cg_pmove.tracemask;
+        cg_predCache.noFootsteps = cg_pmove.noFootsteps;
+        cg_predCache.retailBobCycle = cg_pmove.retailBobCycle;
+        cg_predCache.legacyBobCycle = cg_pmove.legacyBobCycle;
+        cg_predCache.end = cg.predictedPlayerState;
+    } else {
+        cg_predCache.valid = qfalse;
     }
 
     if (moved && !checked && cg.predictedPlayerState.commandTime == base->commandTime) {

@@ -180,7 +180,7 @@ static const cvarHelp_t cvarHelp[] = {
                             HV("3") "Movement and firing"},
     {"cg_crosshairDynamicSize", "how far the crosshair opens up, see " HC("cg_crosshairDynamic")},
     {"cg_crosshairPreset", "loads a ready made custom crosshair, from the Crosshair settings tab"},
-    {"cg_enemyCrosshairNames", "shows an enemy's name under the crosshair"},
+    {"cg_enemyCrosshairNames", "shows an enemy's name under the crosshair; 2 hides it while you fire and for half a second after"},
     {"cg_enemyCrosshairNamesOpacity", "opacity of an enemy's name under the crosshair"},
     {"cg_teammateCrosshairNames", "shows a teammate's name under the crosshair, when " HC("cg_teammateNames") " is 0"},
     {"cg_teammateCrosshairNamesOpacity", "opacity of a teammate's name under the crosshair"},
@@ -199,7 +199,8 @@ static const cvarHelp_t cvarHelp[] = {
                     HV("ui/hud.txt") "Normal\n"
                     HV("ui/hud2.txt") "Small\n"
                     HV("ui/hud3.txt") "Large"},
-    {"cg_drawFPS", "shows the frame rate"},
+    {"cg_drawFPS", "shows the frame rate: 1 the frame rate, 2 also the 1% and 0.1% lows of play (menus and loading do not count)"},
+    {"com_lowsReport", "read-only: the 1% and 0.1% low frame rates that cg_drawFPS 2 shows"},
     {"cg_drawSnapshot", "shows the number of the current snapshot"},
     {"cg_lagometer", "network graph in the lower right\n"
                      HV("0") "Off\n"
@@ -1113,7 +1114,8 @@ static const cvarHelp_t cvarHelp[] = {
                          HV("2") "12 hours, with am and pm"},
     {"ch_recordMessage", "while a demo is being recorded, its name on the screen"},
     {"cg_lightningOpacity", "opacity of your own LG, from 0 (hidden) to 1 (fully visible)"},
-    {"cg_enemyLightningOpacity", "opacity of your enemies' LG, from 0.1 (faint) to 1 (fully visible)"},
+    {"cg_lightningColor", "color of your own LG beam as 0xRRGGBBAA, like cg_enemyUpperColor; 0 keeps the beam's own colors"},
+    {"cg_drawAccuracy", "shows the accuracy of the current fight next to the frame rate, with the LG, railgun, machinegun, HMG and chaingun; a fight ends 3 seconds after the last shot"},
     {"cg_demoSkipPauses", "in a demo, jumps over the timeouts and pauses of the match"},
     {"ch_drawSpectators", "how many players are watching you, next to the fps counter; the server has to send it"},
     {"ch_autoStats", "when a match ends, writes the console, with the scores in it, to a file "

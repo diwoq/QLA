@@ -1291,6 +1291,14 @@ static const void *RB_SwapBuffers( const void *data ) {
 	}
 #endif
 
+	if ( !fboEnabled ) {
+		qglScissor( 0, 0, glConfig.vidWidth, glConfig.vidHeight );
+		qglColorMask( GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE );
+		qglClearColor( 0.0f, 0.0f, 0.0f, 1.0f );
+		qglClear( GL_COLOR_BUFFER_BIT );
+		qglColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
+	}
+
 	backEnd.pc.msec = ri.Milliseconds() - backEnd.pc.msec;
 
 	if ( backEnd.screenshotMask && backEnd.frameCount > 1 ) {

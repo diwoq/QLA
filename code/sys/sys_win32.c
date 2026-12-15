@@ -1211,6 +1211,26 @@ void Sys_GLimpSafeInit(void) {
 void Sys_GLimpInit(void) {
 }
 
+typedef BOOL(WINAPI* sysSetProcessInformation_t)(HANDLE, int, LPVOID, DWORD);
+
+static void Sys_NoPowerThrottle(void) {
+    struct {
+        ULONG version;
+        ULONG controlMask;
+        ULONG stateMask;
+    } state = {1, 0x1 | 0x4, 0};
+    HMODULE kernel = GetModuleHandleA("kernel32.dll");
+    sysSetProcessInformation_t setInformation;
+
+    if (!kernel) {
+        return;
+    }
+    setInformation = (sysSetProcessInformation_t)(void*)GetProcAddress(kernel, "SetProcessInformation");
+    if (setInformation) {
+        setInformation(GetCurrentProcess(), 4, &state, sizeof(state));
+    }
+}
+
 void Sys_PlatformInit(void) {
     TIMECAPS ptc;
 
@@ -1233,6 +1253,8 @@ void Sys_PlatformInit(void) {
         timeBeginPeriod(timerResolution);
     } else
         timerResolution = 0;
+
+    Sys_NoPowerThrottle();
 }
 
 void Sys_PlatformExit(void) {

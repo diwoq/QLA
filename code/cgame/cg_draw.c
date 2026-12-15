@@ -784,6 +784,44 @@ static const char* CG_FPSText(void) {
 	return va("FPS: %i", shown);
 }
 
+static const char* CG_FightAccuracyText(void) {
+	static int client = -1, weapon = -1, ammo, hits, shots, hit, last;
+	const playerState_t* ps = &cg.snap->ps;
+	int w = ps->weapon;
+	int percent;
+
+	if (ps->clientNum != client || w != weapon || last > cg.time) {
+		client = ps->clientNum;
+		weapon = w;
+		ammo = ps->ammo[w];
+		hits = ps->persistant[PERS_HITS];
+		shots = hit = last = 0;
+		return NULL;
+	}
+	if (w != WP_LIGHTNING && w != WP_RAILGUN && w != WP_MACHINEGUN && w != WP_HMG && w != WP_CHAINGUN) {
+		ammo = ps->ammo[w];
+		hits = ps->persistant[PERS_HITS];
+		return NULL;
+	}
+	if (ammo > 0 && ps->ammo[w] >= 0 && ps->ammo[w] < ammo) {
+		if (cg.time - last > 3000) {
+			shots = hit = 0;
+		}
+		shots += ammo - ps->ammo[w];
+		last = cg.time;
+	}
+	if (ps->persistant[PERS_HITS] > hits) {
+		hit += ps->persistant[PERS_HITS] - hits;
+	}
+	ammo = ps->ammo[w];
+	hits = ps->persistant[PERS_HITS];
+	if (!shots || cg.time - last > 3000) {
+		return NULL;
+	}
+	percent = hit * 100 / shots;
+	return va("Accuracy: %i%%", percent > 100 ? 100 : percent);
+}
+
 static int CG_AddLatencyBoxes(infoBox_t* boxes, int n) {
 	char report[256];
 	char* parts[INFO_BOX_MAX];
@@ -839,6 +877,22 @@ static float CG_DrawInfoBoxes(float y, stereoFrame_t stereoFrame) {
 	n = 0;
 	if (cg_drawFPS.integer && (stereoFrame == STEREO_CENTER || stereoFrame == STEREO_RIGHT)) {
 		s = CG_FPSText();
+		if (s) {
+			n = CG_AddInfoBox(boxes, n, s);
+		}
+		if (cg_drawFPS.integer >= 2) {
+			char lows[32];
+			int low1 = 0, low01 = 0;
+
+			trap_Cvar_VariableStringBuffer("com_lowsReport", lows, sizeof(lows));
+			if (sscanf(lows, "%i %i", &low1, &low01) == 2 && low1 > 0) {
+				n = CG_AddInfoBox(boxes, n, va("1%% Low: %i", low1));
+				n = CG_AddInfoBox(boxes, n, va("0.1%% Low: %i", low01));
+			}
+		}
+	}
+	if (cg_drawAccuracy.integer) {
+		s = CG_FightAccuracyText();
 		if (s) {
 			n = CG_AddInfoBox(boxes, n, s);
 		}
@@ -2619,6 +2673,12 @@ static void CG_DrawCrosshairNames(void) {
 	float size, y;
 	char text[16];
 
+	if (cg.lastOwnFiringTime > cg.time) {
+		cg.lastOwnFiringTime = 0;
+	}
+	if (cg.predictedPlayerState.eFlags & EF_FIRING) {
+		cg.lastOwnFiringTime = cg.time;
+	}
 	if (!CG_CrosshairShown()) {
 		return;
 	}
@@ -2655,6 +2715,9 @@ static void CG_DrawCrosshairNames(void) {
 		opacity = cg_teammateCrosshairNamesOpacity.value;
 	} else {
 		if (!cg_enemyCrosshairNames.integer) {
+			return;
+		}
+		if (cg_enemyCrosshairNames.integer == 2 && cg.time - cg.lastOwnFiringTime < 500) {
 			return;
 		}
 		opacity = cg_enemyCrosshairNamesOpacity.value;

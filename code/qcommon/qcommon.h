@@ -347,6 +347,7 @@ void Cvar_RegisterRange(vmCvar_t* vmCvar, const char* varName, const char* defau
                         const char* minValue, const char* maxValue, int flags);
 
 void Cvar_Update(vmCvar_t* vmCvar);
+int Cvar_Generation(void);
 
 void Cvar_Set(const char* var_name, const char* value);
 
@@ -733,6 +734,7 @@ void CL_UpdateApplyOnExit(void);
 void CL_Frame(int msec);
 void CL_LowLatencyWait(void);
 qboolean CL_SubMsecFrames(void);
+qboolean CL_InPlay(void);
 
 #define OFFICIAL_KEY_SIZE 65
 #define OFFICIAL_PROOF_BYTES 16

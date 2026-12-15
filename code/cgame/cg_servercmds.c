@@ -1486,6 +1486,8 @@ static void CG_ConfigStringModified(void) {
     if (num < 0) {
         return;
     }
+#else
+    CG_ResetPredictionCache();
 #endif
     str = CG_ConfigString(num);
 
