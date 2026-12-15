@@ -433,8 +433,151 @@ static void CG_CheckPredictionError(const playerState_t* base) {
     }
 }
 
+// OSP2-BE incremental prediction. Each entry is the result of one executed
+// command, after touching triggers but before render-time mover adjustment.
+// Fixed pmove can skip commands, so both command number and time must match.
+typedef struct {
+    playerState_t ps;
+    int command;
+    qboolean overbounce;
+    qboolean hyperspace;
+} savedMove_t;
+
+static struct {
+    savedMove_t moves[CMD_BACKUP];
+    int head, count, serverTime, frameTime, reused;
+    int fixedMsec, traceMask, predictItems;
+    qboolean noFootsteps;
+    q3aPhysics_t physics;
+} replay;
+
+void CG_Q3AResetPrediction(void) {
+    replay.count = 0;
+    memset(cg.q3mskOverbounceTimes, 0, sizeof(cg.q3mskOverbounceTimes));
+}
+
+static savedMove_t* CG_SavedMove(int offset) {
+    return &replay.moves[(replay.head + offset) & CMD_MASK];
+}
+
+// Keep OSP2-BE's mismatch codes for cg_showmiss 3. QLA stores overbounce
+// outside stats. Never ignore the OSP movement and weapon timers on the wire.
+static int CG_MoveMismatch(const playerState_t* ps, const playerState_t* saved) {
+    int i;
+    vec3_t delta;
+    if (ps->pm_time != saved->pm_time || ps->pm_type != saved->pm_type || ps->pm_flags != saved->pm_flags)
+        return 1;
+    VectorSubtract(ps->origin, saved->origin, delta);
+    if (VectorLengthSquared(delta) > 0.01f * 0.01f) return 2;
+    VectorSubtract(ps->velocity, saved->velocity, delta);
+    if (VectorLengthSquared(delta) > 0.01f * 0.01f) return 3;
+    if (ps->weaponTime != saved->weaponTime || ps->gravity != saved->gravity || ps->speed != saved->speed ||
+        ps->groundEntityNum != saved->groundEntityNum || memcmp(ps->delta_angles, saved->delta_angles, sizeof(ps->delta_angles)))
+        return 4;
+    if (ps->legsTimer != saved->legsTimer || ps->legsAnim != saved->legsAnim ||
+        ps->torsoTimer != saved->torsoTimer || ps->torsoAnim != saved->torsoAnim ||
+        ps->movementDir != saved->movementDir || ps->bobCycle != saved->bobCycle) return 5;
+    VectorSubtract(ps->grapplePoint, saved->grapplePoint, delta);
+    if (VectorLengthSquared(delta) > 0.01f * 0.01f) return 6;
+    if (ps->eFlags != saved->eFlags) return 7;
+    if (ps->eventSequence != saved->eventSequence) return 8;
+    if (memcmp(ps->events, saved->events, sizeof(ps->events)) ||
+        memcmp(ps->eventParms, saved->eventParms, sizeof(ps->eventParms))) return 9;
+    if (ps->externalEvent != saved->externalEvent || ps->externalEventParm != saved->externalEventParm) return 10;
+    if (ps->clientNum != saved->clientNum || ps->weapon != saved->weapon || ps->weaponstate != saved->weaponstate)
+        return 11;
+    for (i = 0; i < 3; i++) {
+        if (fabs(AngleDelta(ps->viewangles[i], saved->viewangles[i])) > 1.0f) return 12;
+    }
+    if (ps->viewheight != saved->viewheight) return 13;
+    if (ps->damageEvent != saved->damageEvent || ps->damageYaw != saved->damageYaw ||
+        ps->damagePitch != saved->damagePitch || ps->damageCount != saved->damageCount) return 14;
+    for (i = 0; i < MAX_STATS; i++) {
+        if (i != STAT_CLIENTS_READY && ps->stats[i] != saved->stats[i]) return 15;
+    }
+    for (i = PERS_TEAM; i <= PERS_PLAYEREVENTS; i++) {
+        if (ps->persistant[i] != saved->persistant[i]) return 16;
+    }
+    if (ps->jumppad_ent != saved->jumppad_ent) return 17;
+    if (memcmp(ps->ammo, saved->ammo, sizeof(ps->ammo))) return 18;
+    if (ps->generic1 != saved->generic1 || ps->loopSound != saved->loopSound) return 19;
+    if (memcmp(ps->powerups, saved->powerups, sizeof(ps->powerups))) return 20;
+    return 0;
+}
+
+static void CG_BeginMoveReplay(void) {
+    const playerState_t* base = cg_pmove.ps;
+
+    replay.reused = 0;
+    if (!cg_optimizePrediction.integer || cg.thisFrameTeleport || cg.nextFrameTeleport ||
+        cg.time < replay.frameTime || cg.physicsTime < replay.serverTime ||
+        replay.fixedMsec != cg_pmove.fixedMsec || replay.traceMask != cg_pmove.tracemask ||
+        replay.noFootsteps != cg_pmove.noFootsteps || replay.predictItems != cg_predictItems.integer ||
+        memcmp(&replay.physics, &cg_pmove.q3aPhysics, sizeof(replay.physics))) {
+        replay.count = 0;
+    }
+    if (replay.count && cg.physicsTime != replay.serverTime) {
+        int i, count = replay.count;
+        replay.count = 0;
+        for (i = 0; i < count; i++) {
+            savedMove_t* saved = CG_SavedMove(i);
+            int error;
+            if (saved->ps.commandTime != base->commandTime) continue;
+            error = CG_MoveMismatch(base, &saved->ps);
+            if (error || saved->overbounce != cg_pmove.q3mskOverbounce) {
+                if (cg_showmiss.integer > 2) {
+                    CG_Printf("Q3A prediction reset %d at commandTime %d\n", error ? error : 21, base->commandTime);
+                }
+                break;
+            }
+            replay.head = (replay.head + i + 1) & CMD_MASK;
+            replay.count = count - i - 1;
+            break;
+        }
+    }
+    replay.serverTime = cg.physicsTime;
+    replay.frameTime = cg.time;
+    replay.fixedMsec = cg_pmove.fixedMsec;
+    replay.traceMask = cg_pmove.tracemask;
+    replay.noFootsteps = cg_pmove.noFootsteps;
+    replay.predictItems = cg_predictItems.integer;
+    replay.physics = cg_pmove.q3aPhysics;
+}
+
+static void CG_RunPredictedMove(int cmdNum, int index, const playerState_t* base) {
+    playerState_t* ps = cg_pmove.ps;
+    savedMove_t* saved = CG_SavedMove(index);
+    int before = ps->eventSequence;
+
+    if (index < replay.count && saved->command == cmdNum && saved->ps.commandTime == cg_pmove.cmd.serverTime) {
+        replay.reused++;
+        *ps = saved->ps;
+        // Score, hit counters and ready bits can change independently of Pmove.
+        memcpy(ps->persistant, base->persistant, sizeof(ps->persistant));
+        ps->stats[STAT_CLIENTS_READY] = base->stats[STAT_CLIENTS_READY];
+        ps->ping = base->ping;
+        cg_pmove.q3mskOverbounce = saved->overbounce;
+        if (saved->hyperspace) cg.hyperspace = qtrue;
+        CG_Q3ARecordFire(before, ps);
+        return;
+    }
+
+    Pmove(&cg_pmove);
+    CG_Q3ARecordFire(before, ps);
+    CG_TouchTriggerPrediction();
+    if (cg_optimizePrediction.integer) {
+        saved->command = cmdNum;
+        saved->ps = *ps;
+        saved->overbounce = cg_pmove.q3mskOverbounce;
+        saved->hyperspace = cg.hyperspace;
+        // A changed command invalidates every subsequent entry.
+        replay.count = index + 1;
+    }
+}
+
 void CG_PredictPlayerState(void) {
-    int cmdNum, current;
+    int cmdNum, current, moveIndex = 0;
+    const playerState_t* base;
     qboolean checked;
     playerState_t oldPlayerState;
     qboolean moved;
@@ -444,6 +587,9 @@ void CG_PredictPlayerState(void) {
 
     cg.hyperspace = qfalse;
 
+    if (!cg.validPPS || cg.thisFrameTeleport || cg.time < replay.frameTime) {
+        CG_Q3AResetPrediction();
+    }
     if (!cg.validPPS) {
         cg.validPPS = qtrue;
         cg.predictedPlayerState = cg.snap->ps;
@@ -464,11 +610,13 @@ void CG_PredictPlayerState(void) {
     cg.viewExtrapolate = qfalse;
 
     if (cg.demoPlayback || (cg.snap->ps.pm_flags & PMF_FOLLOW)) {
+        CG_Q3AResetPrediction();
         CG_InterpolatePlayerState(qfalse);
         return;
     }
 
     if (cg_nopredict.integer || cgs.q3aSynchronousClients) {
+        CG_Q3AResetPrediction();
         CG_InterpolatePlayerState(qtrue);
         return;
     }
@@ -500,18 +648,20 @@ void CG_PredictPlayerState(void) {
         if (cg_showmiss.integer) {
             CG_Printf("exceeded PACKET_BACKUP on commands\n");
         }
+        replay.count = 0;
         return;
     }
 
     trap_GetUserCmd(current, &latestCmd);
 
     if (cg.nextSnap && !cg.nextFrameTeleport && !cg.thisFrameTeleport) {
-        cg.predictedPlayerState = cg.nextSnap->ps;
+        base = &cg.nextSnap->ps;
         cg.physicsTime = cg.nextSnap->serverTime;
     } else {
-        cg.predictedPlayerState = cg.snap->ps;
+        base = &cg.snap->ps;
         cg.physicsTime = cg.snap->serverTime;
     }
+    cg.predictedPlayerState = *base;
 
     if (BG_Q3MSKMovement(&cgs.q3aPhysics) && (cgs.q3aPhysics.ratFlags & Q3A_RAT_NOOVERBOUNCE)) {
         int commandTime = cg.predictedPlayerState.commandTime;
@@ -527,6 +677,7 @@ void CG_PredictPlayerState(void) {
         }
     }
 
+    CG_BeginMoveReplay();
     moved = qfalse;
     checked = qfalse;
     for (cmdNum = current - CMD_BACKUP + 1; cmdNum <= current; cmdNum++) {
@@ -558,18 +709,15 @@ void CG_PredictPlayerState(void) {
             int msec = cg_pmove.fixedMsec;
             cg_pmove.cmd.serverTime = ((cg_pmove.cmd.serverTime + msec - 1) / msec) * msec;
         }
-        {
-            int before = cg.predictedPlayerState.eventSequence;
-            Pmove(&cg_pmove);
-            CG_Q3ARecordFire(before, &cg.predictedPlayerState);
-        }
+        CG_RunPredictedMove(cmdNum, moveIndex++, base);
         cg.q3mskOverbounceTimes[cmdNum & CMD_MASK] =
             cg_pmove.q3mskOverbounce ? cg.predictedPlayerState.commandTime : 0;
         moved = qtrue;
-
-        CG_TouchTriggerPrediction();
     }
 
+    if (cg_showmiss.integer > 3 && cg_optimizePrediction.integer) {
+        CG_Printf("Q3A prediction: %d cached, %d simulated\n", replay.reused, moveIndex - replay.reused);
+    }
     if (moved && !checked && cg.predictedPlayerState.commandTime == oldPlayerState.commandTime) {
         CG_CheckPredictionError(&oldPlayerState);
     }

@@ -155,6 +155,7 @@ static void CG_SelectPreferredWeapon(void) {
 
 void CG_Respawn(void) {
 #ifdef CGAME_Q3A
+    CG_Q3AResetPrediction();
     CG_Q3AResetWeaponPrediction();
 #endif
     cg.thisFrameTeleport = qtrue;
@@ -521,6 +522,7 @@ void CG_CheckLocalSounds(playerState_t* ps, playerState_t* ops) {
 void CG_TransitionPlayerState(playerState_t* ps, playerState_t* ops) {
     if (ps->clientNum != ops->clientNum) {
 #ifdef CGAME_Q3A
+        CG_Q3AResetPrediction();
         CG_Q3AResetWeaponPrediction();
 #endif
         cg.thisFrameTeleport = qtrue;

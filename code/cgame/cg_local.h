@@ -2276,6 +2276,7 @@ void CG_InitColorWheel(void);
 
 void CG_ExecuteNewServerCommands(int latestSequence);
 #ifdef CGAME_Q3A
+extern vmCvar_t cg_optimizePrediction;
 extern vmCvar_t cg_q3aMaxPackets;
 extern vmCvar_t cg_q3aTimeNudge;
 extern vmCvar_t cg_freezeGetDstatus;
@@ -2288,6 +2289,7 @@ void CG_Q3AParseWeaponPrediction(void);
 void CG_Q3AResetWeaponPrediction(void);
 void CG_Q3ARecordFire(int before, const playerState_t* ps);
 void CG_Q3APredictFire(int sequence);
+void CG_Q3AResetPrediction(void);
 void CG_Q3ASaveShotPoses(void);
 void CG_Q3AAddPredictedMissiles(void);
 qboolean CG_Q3ABoltOffset(const centity_t* cent, vec3_t offset);

@@ -619,6 +619,7 @@ typedef struct {
 } cvarTable_t;
 
 #ifdef CGAME_Q3A
+vmCvar_t cg_optimizePrediction;
 vmCvar_t cg_q3aMaxPackets;
 vmCvar_t cg_q3aTimeNudge;
 vmCvar_t cg_freezeGetDstatus;
@@ -629,6 +630,7 @@ static cvarTable_t cvarTable[] = {
 #ifdef CGAME_Q3A
     {&cg_predictMissiles, "cg_predictMissiles", "1", CVAR_ARCHIVE},
     {&cg_predictHitscan, "cg_predictHitscan", "1", CVAR_ARCHIVE},
+    {&cg_optimizePrediction, "cg_optimizePrediction", "1", CVAR_ARCHIVE},
     {&cg_q3aMaxPackets, "cl_maxpackets", "125", 0},
     {&cg_q3aTimeNudge, "cl_timeNudge", "0", 0},
     {&cg_freezeGetDstatus, "cg_freezeGetDstatus", "0", CVAR_ARCHIVE},

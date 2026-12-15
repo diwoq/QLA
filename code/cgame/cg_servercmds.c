@@ -2027,6 +2027,7 @@ void CG_VoiceChatLocal(int clientNum, const char* cmd) {
 
 static void CG_MapRestart(void) {
 #ifdef CGAME_Q3A
+    CG_Q3AResetPrediction();
     CG_Q3AResetWeaponPrediction();
     cgs.q3aOspSent[0] = 0;
     cgs.q3aDstatusReceivedTime = 0;
