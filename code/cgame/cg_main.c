@@ -3306,6 +3306,34 @@ static qhandle_t CG_ScorePowerupIcon(int clientNum) {
     return 0;
 }
 
+#ifdef CGAME_Q3A
+qboolean CG_Q3ARoundIcon(const score_t* score, int team, qhandle_t* icon) {
+    if ((team != TEAM_RED && team != TEAM_BLUE) || cg.warmup || cg.snap->ps.pm_type == PM_INTERMISSION) {
+        return qfalse;
+    }
+
+    if (cgs.q3aFreeze) {
+        int alive = CG_Q3AFreezePlayerAlive(score->client);
+        if (alive < 0) {
+            return qfalse;
+        }
+        if (!alive) {
+            *icon = cgs.media.frozenShader;
+            return qtrue;
+        }
+    } else if (cgs.gametype != GT_CA) {
+        return qfalse;
+    } else if (!score->alive) {
+        *icon = 0;
+        return qtrue;
+    }
+
+    *icon = trap_R_RegisterShader(team == TEAM_RED ? "ui/assets/score/ca_arrow_red"
+                                                   : "ui/assets/score/ca_arrow_blue");
+    return qtrue;
+}
+#endif
+
 static const char* CG_FeederItemText(float feederID, int index, int column, qhandle_t* handle) {
     int scoreIndex = 0;
     clientInfo_t* info = NULL;
@@ -3357,25 +3385,8 @@ static const char* CG_FeederItemText(float feederID, int index, int column, qhan
                 return "";
             }
 #ifdef CGAME_Q3A
-            if (cgs.q3aFreeze && (team == TEAM_RED || team == TEAM_BLUE)) {
-                int alive = CG_Q3AFreezePlayerAlive(sp->client);
-
-                if (alive == 0) {
-                    *handle = cgs.media.frozenShader;
-                    return "";
-                }
-                if (alive == 1) {
-                    *handle = trap_R_RegisterShader(team == TEAM_RED ? "ui/assets/score/ca_arrow_red"
-                                                                     : "ui/assets/score/ca_arrow_blue");
-                    return "";
-                }
-            }
-#endif
-#ifdef CGAME_Q3A
-            if (cgs.gametype == GT_CA && sp->alive && (team == TEAM_RED || team == TEAM_BLUE) && info->team == team) {
-                *handle = trap_R_RegisterShader(team == TEAM_RED ? "ui/assets/score/ca_arrow_red"
-                                                                 : "ui/assets/score/ca_arrow_blue");
-                return "";
+            if (CG_Q3ARoundIcon(sp, team, handle)) {
+                return *handle ? "" : " ";
             }
 #endif
             powerup = CG_ScorePowerupIcon(sp->client);

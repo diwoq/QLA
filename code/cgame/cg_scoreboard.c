@@ -68,6 +68,17 @@ static void CG_DrawClientScore(int y, score_t* score, float* color, float fade, 
     iconx = SB_BOTICON_X + (SB_RATING_WIDTH / 2);
     headx = SB_HEAD_X + (SB_RATING_WIDTH / 2);
 
+#ifdef CGAME_Q3A
+    qhandle_t roundIcon;
+    if (CG_Q3ARoundIcon(score, ci->team, &roundIcon)) {
+        if (roundIcon && cg_drawIcons.integer) {
+            int size = largeFormat ? 32 : 16;
+            trap_R_SetColor(color);
+            CG_DrawPic(iconx, y - (size - BIGCHAR_HEIGHT) / 2, size, size, roundIcon);
+            trap_R_SetColor(NULL);
+        }
+    } else
+#endif
     if (CG_ClientPowerups(score->client) & (1 << PW_NEUTRALFLAG)) {
         if (largeFormat) {
             CG_DrawFlagModel(iconx, y - (32 - BIGCHAR_HEIGHT) / 2, 32, 32, TEAM_FREE, qfalse);
@@ -178,12 +189,7 @@ static void CG_DrawClientScore(int y, score_t* score, float* color, float fade, 
     CG_DrawBigString(SB_SCORELINE_X + (SB_RATING_WIDTH / 2), y, string, fade);
 
 #ifdef CGAME_Q3A
-    if (cgs.q3aFreeze && !cg.warmup && cg.snap->ps.pm_type != PM_INTERMISSION) {
-        int alive = CG_Q3AFreezePlayerAlive(score->client);
-
-        if (alive >= 0) {
-            CG_DrawBigStringColor(iconx, y, alive ? "ALIVE" : "FROZEN", color);
-        }
+    if ((cgs.gametype == GT_CA || cgs.q3aFreeze) && !cg.warmup && cg.snap->ps.pm_type != PM_INTERMISSION) {
         return;
     }
 #endif

@@ -2306,6 +2306,7 @@ void CG_Q3AShotTrace(trace_t* tr, const vec3_t start, const vec3_t end, int skip
 int CG_ScoreboardGameType(void);
 qboolean CG_TeamOverlayMember(const clientInfo_t* ci, int team);
 #ifdef CGAME_Q3A
+qboolean CG_Q3ARoundIcon(const score_t* score, int team, qhandle_t* icon);
 int CG_Q3AFreezePlayerAlive(int clientNum);
 qboolean CG_Q3ACAAlive(const clientInfo_t* ci);
 int CG_Q3AAliveTeamCount(int team);
