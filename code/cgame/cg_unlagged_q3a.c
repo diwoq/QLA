@@ -294,16 +294,20 @@ static void Hit(int victim, int weapon, int damage) {
     }
 }
 
-int CG_Q3AConfirmHits(int count, qboolean damage, qboolean plum) {
+// As in OSP2-BE, the delta determines how many entries to consume.
+// A damage mismatch (e.g. a different pellet count) is not another hit.
+qboolean CG_Q3AConfirmHits(int count, qboolean damage, qboolean plum) {
+    qboolean confirmed = qfalse;
     unsigned i;
     for (i = 0; i < MAX_HITS && count > 0; i++) {
         hit_t* h = &pred.hits[(pred.nextHit + i) % MAX_HITS];
         if (h->expires < cg.time || !(plum ? h->plum : h->sound)) continue;
+        confirmed = qtrue;
         if (plum) h->plum = qfalse;
         else h->sound = qfalse;
         count -= damage ? h->damage : 1;
     }
-    return MAX(count, 0);
+    return confirmed;
 }
 
 static void RememberImpact(int weapon, const vec3_t point) {

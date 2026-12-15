@@ -2294,7 +2294,7 @@ qboolean CG_Q3ABoltOffset(const centity_t* cent, vec3_t offset);
 qboolean CG_Q3AHideBolt(const centity_t* cent);
 void CG_Q3APredictShotgun(vec3_t start, vec3_t dir, int seed, int client, int* pellets);
 void CG_Q3AHitSound(int damage);
-int CG_Q3AConfirmHits(int count, qboolean damage, qboolean plum);
+qboolean CG_Q3AConfirmHits(int count, qboolean damage, qboolean plum);
 qboolean CG_Q3AConsumeImpact(int weapon, int shooter, const vec3_t point);
 float CG_Q3AShotWidth(int weapon);
 void CG_Q3AShotBounds(const centity_t* cent, vec3_t origin, vec3_t mins, vec3_t maxs, qboolean predicted);

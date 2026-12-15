@@ -337,8 +337,9 @@ static void CG_CheckHitSounds(const playerState_t* ps, const playerState_t* ops)
         // Q3A wire slot 7 distinguishes hit counts from accumulated damage.
         int attackInfo = ps->persistant[7];
         int hits = ps->persistant[PERS_HITS] - ops->persistant[PERS_HITS];
-        hits = CG_Q3AConfirmHits(hits, !attackInfo, qfalse);
-        if (hits) CG_Q3AHitSound((attackInfo & 255) ? (attackInfo & 255) : hits);
+        if (!CG_Q3AConfirmHits(hits, !attackInfo, qfalse)) {
+            CG_Q3AHitSound((attackInfo & 255) ? (attackInfo & 255) : hits);
+        }
 #else
         if (cg_killBeep.integer >= 1 &&
             ps->persistant[PERS_ATTACKEE_ARMOR] > ops->persistant[PERS_ATTACKEE_ARMOR]) {

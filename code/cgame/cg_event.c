@@ -857,7 +857,7 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
     if (event == Q3A_EV_DAMAGEPLUM && es->eType == ET_EVENTS + Q3A_EV_DAMAGEPLUM) {
         DEBUGNAME("EV_DAMAGEPLUM");
         if (es->otherEntityNum == cg.snap->ps.clientNum) {
-            if (CG_Q3AConfirmHits(1, qfalse, qtrue)) CG_Q3ADamagePlum(es->time, position);
+            if (!CG_Q3AConfirmHits(1, qfalse, qtrue)) CG_Q3ADamagePlum(es->time, position);
         }
         return;
     }
