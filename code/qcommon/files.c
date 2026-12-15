@@ -26,6 +26,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "unzip.h"
 
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #define MAX_ZPATH 256
 #define MAX_SEARCH_PATHS 4096
@@ -2112,7 +2115,9 @@ static pack_t* FS_LoadZipFile(const char* zipfile, const char* basename) {
 		buildBuffer[i].pos = unzGetOffset(uf);
 		buildBuffer[i].len = file_info.uncompressed_size;
 		buildBuffer[i].csize = file_info.compressed_size;
-		if (fs_q3aSession && FS_IsQ3ABspEntry(uf, filename_inzip, file_info.uncompressed_size)) {
+		if ((fs_q3aSession || (!pack->q3aMaps && Q_stricmp(pack->pakBasename, "pak00") &&
+		     Q_stricmp(pack->pakBasename, ENGINE_CONTENT_PAKNAME))) &&
+		    FS_IsQ3ABspEntry(uf, filename_inzip, file_info.uncompressed_size)) {
 			buildBuffer[i].q3aMap = qtrue;
 			pack->q3aMaps = qtrue;
 		}
@@ -2822,6 +2827,86 @@ static qboolean FS_IsEngineDirectory(const char* path, const char* dir) {
 	return qfalse;
 }
 
+// Do not follow links or junctions into unrelated directories during migration.
+static qboolean FS_ImportPathAllowed(const char* path) {
+#ifdef _WIN32
+	DWORD flags = GetFileAttributesA(path);
+	return flags == INVALID_FILE_ATTRIBUTES || !(flags & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+	struct stat st;
+	return lstat(path, &st) != 0 || S_ISREG(st.st_mode) || S_ISDIR(st.st_mode);
+#endif
+}
+
+// Migration is opt-in. Never replace a file in either installation.
+static qboolean FS_ImportFile(const char* from, const char* to) {
+	byte buffer[32768];
+	FILE *in, *out;
+	size_t n;
+	qboolean ok = qtrue;
+
+	if (!FS_ImportPathAllowed(from) || !FS_ImportPathAllowed(to) || FS_FileInPathExists(to)) {
+		return qtrue;
+	}
+	in = Sys_FOpen(from, "rb");
+	if (!in) {
+		return qfalse;
+	}
+	out = Sys_FOpen(to, "wbx");
+	if (!out) {
+		fclose(in);
+		return qfalse;
+	}
+	while ((n = fread(buffer, 1, sizeof(buffer), in)) != 0) {
+		if (fwrite(buffer, 1, n, out) != n) {
+			ok = qfalse;
+			break;
+		}
+	}
+	if (ferror(in)) {
+		ok = qfalse;
+	}
+	fclose(in);
+	if (fclose(out) || !ok) {
+		remove(to);
+		return qfalse;
+	}
+	Com_Printf("Imported %s\n", to);
+	return qtrue;
+}
+
+// The retail 1.32 PK3 checksums are independent of the server checksum feed.
+static qboolean FS_ValidQ3ALocalPak(const pack_t* pak) {
+	static const int stock[] = {1566731103, 298122907, 412165236, -1303471980, 1197932710,
+	                            -207895723, -585902437, 908855077, 977125798};
+	int index = FS_Q3APakIndex(pak->pakBasename, "");
+	return index >= 0 ? pak->checksum == stock[index] : pak->q3aMaps;
+}
+
+static qboolean fs_offerQ3AImport;
+static qboolean fs_copyQ3A;
+static qboolean fs_askedQ3A;
+
+static void FS_OfferQ3AImport(const pack_t* pak) {
+	char dir[MAX_OSPATH], dest[MAX_OSPATH];
+
+	if (!fs_offerQ3AImport || !FS_ValidQ3ALocalPak(pak) ||
+	    Com_sprintf(dir, sizeof(dir), "%s%cq3a", fs_basepath->string, PATH_SEP) >= sizeof(dir) ||
+	    Com_sprintf(dest, sizeof(dest), "%s%c%s.pk3", dir, PATH_SEP, pak->pakBasename) >= sizeof(dest) ||
+	    FS_FileInPathExists(dest)) {
+		return;
+	}
+	if (!fs_askedQ3A) {
+		fs_askedQ3A = qtrue;
+		fs_copyQ3A = Sys_Dialog(DT_YES_NO, va("Copy standard Quake III Arena packs and maps from baseq3 to %s? "
+		                                     "Original files will be kept.", dir), "QLA map import") == DR_YES;
+	}
+	if (fs_copyQ3A && (!FS_ImportPathAllowed(dir) || !Sys_Mkdir(dir) || !FS_ImportFile(pak->pakFilename, dest))) {
+		Com_Printf("WARNING: Could not copy %s to %s. Retry on the next launch or set fs_q3aPakPath.\n",
+		           pak->pakFilename, dir);
+	}
+}
+
 void FS_AddGameDirectory(const char* path, const char* dir) {
 	searchpath_t* sp;
 	searchpath_t* search;
@@ -2882,7 +2967,7 @@ void FS_AddGameDirectory(const char* path, const char* dir) {
 		}
 
 		if (pakwhich) {
-			if (!fs_q3aSession && !Q_stricmp(dir, BASEGAME_DIR) &&
+			if (!fs_offerQ3AImport && !Q_stricmp(dir, BASEGAME_DIR) &&
 			    FS_Q3APakIndex(pakfiles[pakfilesi], ".pk3") >= 0) {
 				pakfilesi++;
 				continue;
@@ -2900,6 +2985,17 @@ void FS_AddGameDirectory(const char* path, const char* dir) {
 				continue;
 			}
 
+			// Old mixed installations must not leak Q3A maps into the normal search path.
+			if (!Q_stricmp(dir, BASEGAME_DIR) && (pak->q3aMaps || FS_Q3APakIndex(pak->pakBasename, "") >= 0) &&
+			    Q_stricmp(pak->pakBasename, "pak00") && Q_stricmp(pak->pakBasename, ENGINE_CONTENT_PAKNAME) &&
+			    !FS_IsGamecodePak(pak->pakBasename)) {
+				if (!FS_FilenameCompare(path, fs_basepath->string) || !FS_FilenameCompare(path, fs_homepath->string)) {
+					FS_OfferQ3AImport(pak);
+				}
+				FS_FreePak(pak);
+				pakfilesi++;
+				continue;
+			}
 			Q_strncpyz(pak->pakPathname, curpath, sizeof(pak->pakPathname));
 			Q_strncpyz(pak->pakGamename, dir, sizeof(pak->pakGamename));
 			qboolean engineDir = FS_IsEngineDirectory(path, dir);
@@ -2960,7 +3056,7 @@ qboolean FS_CheckDirTraversal(const char* checkdir) {
 }
 
 qboolean FS_InvalidGameDir(const char* gamedir) {
-	if (!strcmp(gamedir, ".") || !strcmp(gamedir, "..") || strchr(gamedir, '/') || strchr(gamedir, '\\')) {
+	if (!Q_stricmp(gamedir, "q3a") || !strcmp(gamedir, ".") || !strcmp(gamedir, "..") || strchr(gamedir, '/') || strchr(gamedir, '\\')) {
 		return qtrue;
 	}
 
@@ -3210,6 +3306,12 @@ static void FS_AddQ3APakDirectory(const char* root, qboolean explicitPath, qbool
 			if (!pak) {
 				continue;
 			}
+			if ((!cache && !explicitPath && (!FS_ValidQ3ALocalPak(pak) || FS_IsReservedPakName(pak->pakBasename))) ||
+			    (explicitPath && FS_Q3APakIndex(pak->pakBasename, "") >= 0 && !FS_ValidQ3ALocalPak(pak))) {
+				Com_DPrintf("Ignoring non-Q3A or mismatched package %s\n", filename);
+				FS_FreePak(pak);
+				continue;
+			}
 			if (cache && !FS_Q3APakReferenced(pak->checksum) && !(fs_numServerPaks && FS_PakIsPure(pak))) {
 				FS_FreePak(pak);
 				continue;
@@ -3303,7 +3405,7 @@ void FS_RequireQ3AMap(void) {
 		if (fs_q3aMapOnDisk && fs_numServerPaks) {
 			Com_Error(ERR_DROP, "Q3A pure server: no approved PK3 for %s", fs_q3aMap);
 		}
-		Com_Error(ERR_DROP, "Q3A map %s not found in local BSP 46 PK3s (see fs_q3aPakPath)", fs_q3aMap);
+		Com_Error(ERR_DROP, "Q3A map %s not found in q3a/ (BSP 46 PK3s) or fs_q3aPakPath", fs_q3aMap);
 		return;
 	}
 	Com_DPrintf("Q3A map %s from %s\n", fs_q3aMap, fs_q3aMapPak->pakFilename);
@@ -3347,6 +3449,10 @@ static void FS_Startup(const char* gameName) {
 	fs_basegame = Cvar_Get("fs_basegame", "", CVAR_INIT);
 	Cvar_Get("fs_skipWorkshop", "0", CVAR_INIT);
 	q3aPakPath = Cvar_Get("fs_q3aPakPath", "", CVAR_ARCHIVE | CVAR_PROTECTED);
+	if (!fs_homepath) {
+		fs_offerQ3AImport = !Cvar_VariableString("fs_homepath")[0] && !Cvar_VariableString("com_homepath")[0] &&
+		                    !Cvar_VariableIntegerValue("dedicated") && !q3aPakPath->string[0];
+	}
 	homePath = Cvar_VariableString("com_homepath")[0] ? Sys_DefaultHomePath() : NULL;
 	if (!homePath || !homePath[0]) {
 		homePath = fs_basepath->string;
@@ -3423,18 +3529,15 @@ static void FS_Startup(const char* gameName) {
 		}
 	}
 
+	fs_offerQ3AImport = qfalse;
 	Cmd_AddCommand("path", FS_Path_f);
 	Cmd_AddCommand("dir", FS_Which_f);
 	Cmd_AddCommand("fdir", FS_NewDir_f);
 	Cmd_AddCommand("touchFile", FS_TouchFile_f);
 
 	if (fs_q3aSession) {
-		FS_AddQ3APakDirectory(fs_steampath->string, qfalse, qfalse);
-		FS_AddQ3APakDirectory(fs_basepath->string, qfalse, qfalse);
-#ifdef __APPLE__
-		FS_AddQ3APakDirectory(fs_apppath->string, qfalse, qfalse);
-#endif
-		FS_AddQ3APakDirectory(fs_homepath->string, qfalse, qfalse);
+		// Prepend in the original order: cache > explicit path > local Q3A.
+		FS_AddQ3APakDirectory(va("%s/q3a", fs_basepath->string), qfalse, qfalse);
 		FS_AddQ3APakDirectory(q3aPakPath->string, qtrue, qfalse);
 		FS_AddQ3APakDirectory(va("%s/%s", fs_homepath->string, Q3A_DOWNLOAD_CACHE), qfalse, qtrue);
 		FS_PrioritizeQ3APaks();
@@ -3459,7 +3562,6 @@ static void FS_Startup(const char* gameName) {
 }
 
 #ifdef _WIN32
-#include <windows.h>
 #include <shellapi.h>
 #include <stdio.h>
 
@@ -3600,7 +3702,7 @@ static qboolean FS_CopyFileWithProgress(const char *src, const char *dst,
 	op.pFrom = from;
 	op.pTo = part;
 	op.fFlags = FOF_NOCONFIRMATION | FOF_NOCONFIRMMKDIR | FOF_NOERRORUI;
-	op.lpszProgressTitle = "ioquakezero";
+	op.lpszProgressTitle = "QLA";
 
 	Com_Printf("Copying %s...\n", displayName);
 	result = SHFileOperationA(&op);
@@ -3652,7 +3754,7 @@ static void FS_CopyFromSteam(void) {
 
 	Q_strcat(message, sizeof(message), "\nProceed with copy?");
 
-	if (Sys_Dialog(DT_YES_NO, message, "ioquakezero - First Time Setup") != DR_YES) {
+	if (Sys_Dialog(DT_YES_NO, message, "QLA - First Time Setup") != DR_YES) {
 		Com_Printf("Copy cancelled by user.\n");
 		return;
 	}
