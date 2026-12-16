@@ -4136,9 +4136,10 @@ static void FS_Q3APureChecksums(char* info, int size) {
 	searchpath_t* search;
 	int checksums[MAX_INFO_VALUE / 2], count = 0, checksum = fs_checksumFeed;
 
+	// sv_pure can request a checksum response even when sv_paks is empty.
+	// Send the actual module and referenced pak checksums for server validation.
 	if (!fs_numServerPaks) {
-		Com_Error(ERR_DROP, "Q3A pure server did not advertise any PK3 checksums");
-		return;
+		Com_DPrintf("Q3A pure: empty sv_paks, reporting locally referenced PK3s\n");
 	}
 
 	// Protocol 68 identifies these archives by their stock VM entry paths.
