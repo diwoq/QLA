@@ -1948,7 +1948,7 @@ static void Com_CheckCrash(void) {
     if (!com_crashed->integer) {
         return;
     }
-    if (FS_ReadFile(QZCONFIG_CFG, NULL) <= 0) {
+    if (FS_ReadFile(QLACONFIG_CFG, NULL) <= 0) {
         Cvar_Set("com_ignoreCrash", "1");
         return;
     }
@@ -1977,8 +1977,8 @@ void Com_ExecuteCfg(void) {
             Cbuf_ExecuteText(EXEC_NOW, "exec qla_default.cfg\n");
             Cbuf_Execute();
             if (!safe) {
-                readConfig = (qboolean)(FS_ReadFile(QZCONFIG_CFG, NULL) > 0);
-                Cbuf_ExecuteText(EXEC_NOW, "exec " QZCONFIG_CFG "\n");
+                readConfig = (qboolean)(FS_ReadFile(QLACONFIG_CFG, NULL) > 0);
+                Cbuf_ExecuteText(EXEC_NOW, "exec " QLACONFIG_CFG "\n");
                 Cbuf_Execute();
             }
 #ifdef REPCONFIG_CFG
@@ -2332,7 +2332,7 @@ static void Com_WriteArchive(qboolean now) {
         return;
     }
 
-    Com_WriteSplitConfig(QZCONFIG_CFG, REPCONFIG_CFG);
+    Com_WriteSplitConfig(QLACONFIG_CFG, REPCONFIG_CFG);
 }
 
 void Com_WriteConfiguration(void) {

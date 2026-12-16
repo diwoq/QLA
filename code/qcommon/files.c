@@ -1127,7 +1127,7 @@ static qboolean FS_IsLocalConfig(const char* filename) {
 	                                    "ob.cfg", "har.cfg", "ft.cfg", "dom.cfg", "ad.cfg", "rr.cfg"};
 	int i;
 
-	if (!strcmp(filename, "autoexec.cfg") || !strcmp(filename, QZCONFIG_CFG) || !strcmp(filename, "server.cfg")) {
+	if (!strcmp(filename, "autoexec.cfg") || !strcmp(filename, QLACONFIG_CFG) || !strcmp(filename, "server.cfg")) {
 		return qtrue;
 	}
 	for (i = 0; i < (int)ARRAY_LEN(modes); i++) {
@@ -2845,7 +2845,7 @@ static qboolean FS_ImportPathAllowed(const char* path) {
 #endif
 }
 
-// Migration is opt-in. Never replace a file in either installation.
+// Never overwrite an existing destination during import.
 static qboolean FS_ImportFile(const char* from, const char* to) {
 	byte buffer[32768];
 	FILE *in, *out;
@@ -4666,6 +4666,15 @@ void FS_InitFilesystem(void) {
 		Com_Error(ERR_FATAL, "Couldn't load default.cfg");
 	}
 
+	if (!com_demoWindowParent && !Cvar_VariableIntegerValue("dedicated") &&
+	    !FS_FileExists(QLACONFIG_CFG) && FS_FileExists("qzconfig.cfg")) {
+		const char* from = FS_BuildOSPath(fs_homepath->string, fs_gamedir, "qzconfig.cfg");
+		const char* to = FS_BuildOSPath(fs_homepath->string, fs_gamedir, QLACONFIG_CFG);
+		if (!FS_ImportFile(from, to)) {
+			Com_Printf("WARNING: Could not import qzconfig.cfg into " QLACONFIG_CFG ".\n");
+		}
+	}
+
 	Q_strncpyz(lastValidBase, fs_basepath->string, sizeof(lastValidBase));
 	Q_strncpyz(lastValidComBaseGame, com_basegame->string, sizeof(lastValidComBaseGame));
 	Q_strncpyz(lastValidFsBaseGame, fs_basegame->string, sizeof(lastValidFsBaseGame));
@@ -4706,7 +4715,7 @@ void FS_Restart(int checksumFeed) {
 	if (Q_stricmp(FS_GetCurrentGameDir(), lastGameDir)) {
 
 		if (!Com_SafeMode()) {
-			Cbuf_AddText("exec " QZCONFIG_CFG "\n");
+			Cbuf_AddText("exec " QLACONFIG_CFG "\n");
 		}
 	}
 

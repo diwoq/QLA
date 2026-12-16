@@ -417,7 +417,7 @@ extern int cvar_modifiedFlags;
 #define FS_QAGAME_REF 0x08
 #define MAX_FILE_HANDLES 64
 
-#define QZCONFIG_CFG "qzconfig.cfg"
+#define QLACONFIG_CFG "qlaconfig.cfg"
 #define REPCONFIG_CFG "repconfig.cfg"
 
 qboolean FS_Initialized(void);
