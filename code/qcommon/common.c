@@ -2162,14 +2162,14 @@ void Com_Init(char* commandLine) {
     Cvar_Get("com_errorMessage", "", CVAR_ROM | CVAR_NORESTART);
 
     s = va("%s %s %s", FULL_PRODUCT_VERSION, PLATFORM_STRING, PRODUCT_DATE);
-    com_version = Cvar_Get("version", s, CVAR_ROM | CVAR_SERVERINFO);
-    Cvar_Get("qla_version", PRODUCT_VERSION, CVAR_ROM);
-    Cvar_Get("qla_commit", PRODUCT_GIT_HASH, CVAR_ROM);
-    Cvar_Get("qla_upstreamVersion", UPSTREAM_VERSION, CVAR_ROM);
-    Cvar_Get("qla_upstreamCommit", UPSTREAM_GIT_HASH, CVAR_ROM);
+    com_version = Cvar_RegisterSystem("version", s, CVAR_SERVERINFO);
+    Cvar_RegisterSystem("qla_version", PRODUCT_VERSION, 0);
+    Cvar_RegisterSystem("qla_commit", PRODUCT_GIT_HASH, 0);
+    Cvar_RegisterSystem("qla_upstreamVersion", UPSTREAM_VERSION, 0);
+    Cvar_RegisterSystem("qla_upstreamCommit", UPSTREAM_GIT_HASH, 0);
     com_gamename = Cvar_Get("com_gamename", PRODUCT_NAME, CVAR_SERVERINFO | CVAR_INIT);
     com_protocol = Cvar_Get("com_protocol", va("%i", PROTOCOL_VERSION), CVAR_INIT);
-    Cvar_Get("protocol", com_protocol->string, CVAR_SERVERINFO | CVAR_ROM);
+    Cvar_RegisterSystem("protocol", com_protocol->string, CVAR_SERVERINFO);
 
     cl_allowConsoleChat = Cvar_Get("cl_allowConsoleChat", "0", CVAR_ARCHIVE | CVAR_REPLICATE | CVAR_USERSAVE);
     Cvar_Get("web_browserActive", "0", CVAR_ROM);

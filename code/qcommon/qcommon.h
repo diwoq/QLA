@@ -340,6 +340,7 @@ void Cmd_EnumHelp(helpSearchCallback_t callback, const char* pattern);
 void Cmd_ExecuteString(const char* text);
 
 cvar_t* Cvar_Get(const char* var_name, const char* value, int flags);
+cvar_t* Cvar_RegisterSystem(const char* name, const char* value, int flags);
 cvar_t* Cvar_GetRange(const char* var_name, const char* value, const char* minValue, const char* maxValue, int flags);
 
 void Cvar_Register(vmCvar_t* vmCvar, const char* varName, const char* defaultValue, int flags);

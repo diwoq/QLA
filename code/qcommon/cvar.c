@@ -267,6 +267,29 @@ static const char* Cvar_Validate(cvar_t* var,
         return value;
 }
 
+cvar_t* Cvar_RegisterSystem(const char* name, const char* value, int flags) {
+    cvar_t* var = Cvar_FindVar(name);
+
+    flags |= CVAR_ROM | CVAR_NOTABCOMPLETE;
+    if (!var)
+        return Cvar_Get(name, value, flags | CVAR_FIXED);
+
+    // Discard flags and pending values inherited from startup commands or configs.
+    var->flags = flags;
+    if (var->latchedString) {
+        Z_Free(var->latchedString);
+        var->latchedString = NULL;
+    }
+    if (strcmp(var->resetString, value)) {
+        Z_Free(var->resetString);
+        var->resetString = CopyString(value);
+    }
+    Cvar_Set2(name, value, qtrue);
+    var->flags |= CVAR_FIXED;
+    cvar_modifiedFlags |= flags;
+    return var;
+}
+
 cvar_t* Cvar_Get(const char* var_name, const char* var_value, int flags) {
     cvar_t* var;
     long hash;
@@ -291,6 +314,8 @@ cvar_t* Cvar_Get(const char* var_name, const char* var_value, int flags) {
     var = Cvar_FindVar(var_name);
 
     if (var) {
+        if (var->flags & CVAR_FIXED)
+            return var;
         var_value = Cvar_Validate(var, var_value, qfalse);
 
         if (var->flags & CVAR_VM_CREATED) {
@@ -524,7 +549,7 @@ cvar_t* Cvar_Set2(const char* var_name, const char* value, qboolean force) {
 
     cvar_modifiedFlags |= var->flags;
 
-    if (!force) {
+    if (!force || (var->flags & CVAR_FIXED)) {
         if (var->flags & CVAR_ROM) {
             Com_Printf("%s is read only.\n", var_name);
             return var;
@@ -767,7 +792,7 @@ void Cvar_Set_f(void) {
     if (!v) {
         return;
     }
-    if (cmd[3] == 'a') {
+    if (cmd[3] == 'a' && !(v->flags & CVAR_FIXED)) {
         if (!(v->flags & CVAR_ARCHIVE)) {
             v->flags |= CVAR_ARCHIVE;
             cvar_modifiedFlags |= CVAR_ARCHIVE;
@@ -1253,7 +1278,8 @@ static void Cvar_RegisterVM(vmCvar_t* vmCvar, const char* varName, const char* d
 
     cv = Cvar_FindVar(varName);
 
-    if (cv && (cv->flags & CVAR_PROTECTED)) {
+    flags &= ~CVAR_FIXED;
+    if (cv && (cv->flags & (CVAR_PROTECTED | CVAR_FIXED))) {
         Com_DPrintf(S_COLOR_YELLOW "WARNING: VM tried to register protected cvar '%s' with value '%s'%s\n",
                     varName, defaultValue, (flags & ~cv->flags) != 0 ? " and new flags" : "");
     } else if (minValue) {

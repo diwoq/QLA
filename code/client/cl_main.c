@@ -4581,8 +4581,8 @@ void CL_Init(void) {
     Cvar_Get("cg_damagePlum", DAMAGE_PLUM_DEFAULT_WEAPONS, 0);
     Cvar_SetDescription(Cvar_Get("cg_damagePlumsWeapons", "511", CVAR_ARCHIVE),
                         "Weapon mask for damage numbers on Q3A servers (511 = all, 0 = none).");
-    Cvar_Get("qla", PRODUCT_VERSION, CVAR_USERINFO | CVAR_ROM | CVAR_NOTABCOMPLETE);
-    Cvar_Get("osp_client", "1008_QLA_" PRODUCT_VERSION, CVAR_ROM);
+    Cvar_RegisterSystem("qla", PRODUCT_VERSION, CVAR_USERINFO);
+    Cvar_RegisterSystem("osp_client", "1008_QLA_" PRODUCT_VERSION, 0);
     Cvar_Get("cl_guid", "", CVAR_ROM | CVAR_PROTECTED);
     CL_CrosshairInit();
 #ifdef PRODUCT_BUILD
