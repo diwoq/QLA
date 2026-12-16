@@ -2197,6 +2197,9 @@ void Com_Init(char* commandLine) {
 
     com_dedicated->modified = qfalse;
     CL_Init();
+    if (!com_dedicated->integer) {
+        FS_CheckQ3AStockPaks();
+    }
 
     com_frameTime = Com_Milliseconds();
 

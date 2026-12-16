@@ -423,6 +423,7 @@ extern int cvar_modifiedFlags;
 qboolean FS_Initialized(void);
 
 void FS_InitFilesystem(void);
+void FS_CheckQ3AStockPaks(void);
 void FS_Shutdown(qboolean closemfp);
 
 qboolean FS_ConditionalRestart(int checksumFeed, qboolean disconnect);

@@ -2876,11 +2876,79 @@ static qboolean FS_ImportFile(const char* from, const char* to) {
 }
 
 // The retail 1.32 PK3 checksums are independent of the server checksum feed.
+static const unsigned fs_q3aStockChecksums[] = {
+	1566731103u, 298122907u, 412165236u, 2991495316u, 1197932710u,
+	4087071573u, 3709064859u, 908855077u, 977125798u
+};
+
 static qboolean FS_ValidQ3ALocalPak(const pack_t* pak) {
-	static const int stock[] = {1566731103, 298122907, 412165236, -1303471980, 1197932710,
-	                            -207895723, -585902437, 908855077, 977125798};
 	int index = FS_Q3APakIndex(pak->pakBasename, "");
-	return index >= 0 ? pak->checksum == stock[index] : pak->q3aMaps;
+	return index >= 0 ? (unsigned)pak->checksum == fs_q3aStockChecksums[index] : pak->q3aMaps;
+}
+
+void FS_CheckQ3AStockPaks(void) {
+	enum { MISSING, UNREADABLE, MISMATCH, VALID } status[ARRAY_LEN(fs_q3aStockChecksums)] = { MISSING };
+	unsigned checksums[ARRAY_LEN(status)] = { 0 };
+	char local[MAX_OSPATH];
+	const char* roots[] = { local, Cvar_VariableString("fs_q3aPakPath") };
+	int r, i, verified = 0;
+
+	if (Com_sprintf(local, sizeof(local), "%s/q3a", fs_basepath->string) >= sizeof(local)) {
+		local[0] = '\0';
+	}
+	// Match the loader's case-insensitive names. A good copy in either root suffices.
+	for (r = 0; r < ARRAY_LEN(roots) && verified < ARRAY_LEN(status); r++) {
+		int count;
+		char** files;
+
+		if (!*roots[r]) {
+			continue;
+		}
+		files = Sys_ListFiles(roots[r], ".pk3", NULL, &count, qfalse);
+		if (!files) {
+			continue;
+		}
+		for (i = 0; i < count; i++) {
+			int index = FS_Q3APakIndex(files[i], ".pk3");
+			char path[MAX_OSPATH];
+			pack_t* pak;
+
+			if (index < 0 || status[index] == VALID) {
+				continue;
+			}
+			if (status[index] == MISSING) {
+				status[index] = UNREADABLE;
+			}
+			if (Com_sprintf(path, sizeof(path), "%s/%s", roots[r], files[i]) >= sizeof(path)) {
+				continue;
+			}
+			pak = FS_LoadZipFile(path, files[i]);
+			if (pak) {
+				checksums[index] = (unsigned)pak->checksum;
+				status[index] = FS_ValidQ3ALocalPak(pak) ? VALID : MISMATCH;
+				if (status[index] == VALID) {
+					verified++;
+				}
+				FS_FreePak(pak);
+			}
+		}
+		Sys_FreeFileList(files);
+	}
+
+	if (verified == ARRAY_LEN(status)) {
+		Com_Printf(S_COLOR_GREEN "Q3A: verified all 9 original Quake III Arena packages.\n");
+		return;
+	}
+	Com_Printf(S_COLOR_YELLOW "Only Quake Live: verified %d/9 original Quake III Arena packages.\n", verified);
+	for (i = 0; i < ARRAY_LEN(status); i++) {
+		if (status[i] == MISMATCH) {
+			Com_Printf(S_COLOR_YELLOW "  pak%d.pk3: checksum mismatch (got %u, expected %u)\n",
+			           i, checksums[i], fs_q3aStockChecksums[i]);
+		} else if (status[i] != VALID) {
+			Com_Printf(S_COLOR_YELLOW "  pak%d.pk3: %s\n", i,
+			           status[i] == MISSING ? "missing" : "unreadable or invalid archive");
+		}
+	}
 }
 
 static qboolean fs_offerQ3AImport;
