@@ -628,8 +628,8 @@ vmCvar_t cg_smoothClients;
 
 static cvarTable_t cvarTable[] = {
 #ifdef CGAME_Q3A
-    {&cg_predictMissiles, "cg_predictMissiles", "1", CVAR_ARCHIVE},
-    {&cg_predictHitscan, "cg_predictHitscan", "1", CVAR_ARCHIVE},
+    {&cg_predictMissiles, "cg_predictMissiles", "0", CVAR_ARCHIVE},
+    {&cg_predictHitscan, "cg_predictHitscan", "0", CVAR_ARCHIVE},
     {&cg_optimizePrediction, "cg_optimizePrediction", "1", CVAR_ARCHIVE},
     {&cg_q3aMaxPackets, "cl_maxpackets", "125", 0},
     {&cg_q3aTimeNudge, "cl_timeNudge", "0", 0},

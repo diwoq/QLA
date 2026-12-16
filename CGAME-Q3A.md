@@ -72,7 +72,7 @@
 
 При `cg_autoHop 1` удержание `+moveup` повторяет прыжки по алгоритму OSP2-BE (`cg_view.c`). Движок подавляет ввод вверх, пока установлен `PMF_JUMP_HELD`. Без предсказания ввод чередуется по кадрам. При плавании, в режиме наблюдателя и при `cg_autoHop 0` сохраняется обычное управление. Нужны обновлённые движок и cgame_q3a. Игровая проверка пока не проводилась. выстрелов Q3A
 
-Основа — функции `CG_PredictInfoUpdate`, `CG_PredictHitscanFire` и `CG_AddPredictedMissiles` из OSP2-BE. Реализация находится в [cg_unlagged_q3a.c](code/cgame/cg_unlagged_q3a.c). Команды выстрелов привязаны к событиям `Pmove`. Предикт не меняет скорость игрока, отбрасывание и Rocket Jump остаются на сервере.
+Основа — функции `CG_PredictInfoUpdate`, `CG_PredictHitscanFire` и `CG_AddPredictedMissiles` из OSP2-BE. Реализация находится в [cg_unlagged_q3a.c](code/cgame/cg_unlagged_q3a.c). По умолчанию `cg_predictMissiles` и `cg_predictHitscan` выключены (0). Команды выстрелов привязаны к событиям `Pmove`. Предикт не меняет скорость игрока, отбрасывание и Rocket Jump остаются на сервере.
 
 | Данные сервера | Поведение клиента |
 |---|---|
