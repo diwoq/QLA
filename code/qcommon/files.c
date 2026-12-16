@@ -91,6 +91,10 @@ static cvar_t* fs_basepath;
 static cvar_t* fs_basegame;
 static cvar_t* fs_gamedirvar;
 static searchpath_t* fs_searchpaths;
+// Keep Q3A preview packages out of the Quake Live search path.
+static searchpath_t* fs_q3aPreviews;
+static qboolean fs_q3aPreviewsLoaded;
+static long FS_ReadQ3APreview(const char* path, void** buffer);
 static int fs_readCount;
 static int fs_loadCount;
 static int fs_loadStack;
@@ -1752,6 +1756,9 @@ static long FS_WebPak_ReadFile(const char* name, void** buffer) {
 }
 
 long FS_ReadFile(const char* qpath, void** buffer) {
+	if (qpath && !Q_stricmpn(qpath, "q3a/levelshots/", 15)) {
+		return FS_ReadQ3APreview(qpath + 4, buffer);
+	}
 	if (fs_q3aSession && fs_qlShaderImageSource && qpath) {
 		const char* ext = COM_GetExtension(qpath);
 
@@ -3297,6 +3304,13 @@ void FS_Shutdown(qboolean closemfp) {
 	}
 
 	fs_searchpaths = NULL;
+	for (p = fs_q3aPreviews; p; p = next) {
+		next = p->next;
+		FS_FreePak(p->pack);
+		Z_Free(p);
+	}
+	fs_q3aPreviews = NULL;
+	fs_q3aPreviewsLoaded = qfalse;
 
 	Cmd_RemoveCommand("path");
 	Cmd_RemoveCommand("dir");
@@ -3346,6 +3360,7 @@ static void FS_ReorderPurePaks(void) {
 static void FS_AddWorkshop(void);
 
 static void FS_AddQ3APakDirectory(const char* root, qboolean explicitPath, qboolean cache) {
+	searchpath_t** paths = fs_q3aSession ? &fs_searchpaths : &fs_q3aPreviews;
 	char** files;
 	int i, count;
 	const char* separator;
@@ -3369,7 +3384,7 @@ static void FS_AddQ3APakDirectory(const char* root, qboolean explicitPath, qbool
 			continue;
 		}
 		Com_sprintf(filename, sizeof(filename), "%s%s%s", root, separator, files[i]);
-		for (search = fs_searchpaths; search; search = search->next) {
+		for (search = *paths; search; search = search->next) {
 			if (search->pack && !FS_FilenameCompare(search->pack->pakFilename, filename)) {
 				break;
 			}
@@ -3387,24 +3402,57 @@ static void FS_AddQ3APakDirectory(const char* root, qboolean explicitPath, qbool
 				FS_FreePak(pak);
 				continue;
 			}
-			if (cache && !FS_Q3APakReferenced(pak->checksum) && !(fs_numServerPaks && FS_PakIsPure(pak))) {
+			if ((!fs_q3aSession && !pak->q3aMaps && !FS_ValidQ3ALocalPak(pak)) ||
+			    (fs_q3aSession && cache && !FS_Q3APakReferenced(pak->checksum) &&
+			     !(fs_numServerPaks && FS_PakIsPure(pak)))) {
 				FS_FreePak(pak);
 				continue;
 			}
 			Q_strncpyz(pak->pakPathname, root, sizeof(pak->pakPathname));
 			Q_strncpyz(pak->pakGamename, BASEGAME_DIR, sizeof(pak->pakGamename));
 			pak->q3aExternal = qtrue;
-			fs_packFiles += pak->numfiles;
+			if (fs_q3aSession) {
+				fs_packFiles += pak->numfiles;
+			}
 			search = Z_Malloc(sizeof(*search));
 			search->pack = pak;
-			search->next = fs_searchpaths;
-			fs_searchpaths = search;
+			search->next = *paths;
+			*paths = search;
 		}
 		if (!fs_numServerPaks && explicitPath && !pak->q3aMaps && !pak->q3aLocalInterface && !pak->engine) {
 			pak->q3aContent = qtrue;
 		}
 	}
 	Sys_FreeFileList(files);
+}
+
+static long FS_ReadQ3APreview(const char* path, void** buffer) {
+	const char* ext = COM_GetExtension(path);
+	const char* name = path + strlen("levelshots/");
+	searchpath_t* search;
+	char map[MAX_QPATH];
+
+	if (buffer) {
+		*buffer = NULL;
+	}
+	if (fs_q3aSession || fs_numServerPaks || !*name || strpbrk(name, "/\\:") || strstr(name, "..") ||
+	    (Q_stricmp(ext, "jpg") && Q_stricmp(ext, "jpeg") && Q_stricmp(ext, "png") && Q_stricmp(ext, "tga"))) {
+		return -1;
+	}
+	if (!fs_q3aPreviewsLoaded) {
+		fs_q3aPreviewsLoaded = qtrue;
+		FS_AddQ3APakDirectory(va("%s/q3a", fs_basepath->string), qfalse, qfalse);
+		FS_AddQ3APakDirectory(Cvar_VariableString("fs_q3aPakPath"), qtrue, qfalse);
+		FS_AddQ3APakDirectory(va("%s/%s", fs_homepath->string, Q3A_DOWNLOAD_CACHE), qfalse, qtrue);
+	}
+	Com_sprintf(map, sizeof(map), "maps/%.*s.bsp", (int)(ext - name - 1), name);
+	for (search = fs_q3aPreviews; search; search = search->next) {
+		if (FS_FOpenFileReadDir(map, search, NULL, qfalse, qfalse) > 0 &&
+		    FS_FOpenFileReadDir(path, search, NULL, qfalse, qfalse) > 0) {
+			return FS_ReadFileDir(path, search, qfalse, buffer);
+		}
+	}
+	return -1;
 }
 
 void FS_SetQ3AMap(const char* mapName) {
