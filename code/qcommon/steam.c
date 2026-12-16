@@ -1153,9 +1153,6 @@ static qboolean Steam_Load(void) {
     }
     st.lib = (void*)sd.lib;
     SD_Bind();
-#ifdef _WIN32
-    Steam_LoadOverlay();
-#endif
     return qtrue;
 #else
 #ifdef _WIN32
@@ -1333,6 +1330,14 @@ static void Steam_Start(qboolean started) {
     Cmd_AddCommand("steamservers", Steam_ServerList_f);
     Cmd_AddCommand("steamstatus", Steam_Status_f);
     Com_Printf("Steam API initialized.\n");
+}
+
+void Steam_Overlay(void) {
+#if defined(STEAM_DIRECT) && defined(_WIN32)
+    if (st.lib) {
+        Steam_LoadOverlay();
+    }
+#endif
 }
 
 void Steam_Init(void) {

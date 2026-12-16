@@ -59,6 +59,7 @@ typedef struct {
     int p_cmdNumber;
     int p_serverTime;
     int p_realtime;
+    int64_t p_realtimeUs;
 } outPacket_t;
 
 #define MAX_PARSE_ENTITIES (PACKET_BACKUP * MAX_SNAPSHOT_ENTITIES)

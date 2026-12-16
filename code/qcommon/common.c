@@ -101,6 +101,7 @@ int time_frontend;
 int time_backend;
 
 int com_frameTime;
+int64_t com_frameStartUs;
 int com_frameNumber;
 
 qboolean com_errorEntered = qfalse;
@@ -2110,6 +2111,7 @@ void Com_Init(char* commandLine) {
     Com_StartupVariable(NULL);
 
     if (!Cvar_VariableIntegerValue("dedicated")) {
+        Steam_Overlay();
         Steam_PromptToStart();
     }
 
@@ -2871,7 +2873,7 @@ void Com_Frame(void) {
             } else if (com_maxfps->integer >= 30) {
                 minMsec = 1000 / com_maxfps->integer;
                 capUs = 1000000 / com_maxfps->integer;
-                if (minMsec < 1)
+                if (minMsec <= 1)
                     com_subMsec = CL_SubMsecFrames();
             } else {
                 minMsec = 1;
@@ -2892,7 +2894,7 @@ void Com_Frame(void) {
 
             if (com_subMsec) {
                 minMsec = 0;
-                capUs = com_maxfps->integer > 1000 ? 1000000 / com_maxfps->integer : 0;
+                capUs = com_maxfps->integer >= 30 ? 1000000 / com_maxfps->integer : 0;
                 bias = 0;
             }
         }
@@ -2954,6 +2956,8 @@ void Com_Frame(void) {
                 NET_Sleep(com_dedicated->integer ? timeVal : timeVal - 1);
         } while (Com_TimeVal(minMsec));
     }
+
+    com_frameStartUs = com_frameTargetUs ? com_frameTargetUs : Sys_Microseconds();
 
     Com_FrameTimeSample();
     if (!com_dedicated->integer) {

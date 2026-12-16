@@ -931,7 +931,7 @@ qboolean CL_ReadyToSendPacket(void) {
     if (CL_CommandChangedSinceSent(oldPacketNum)) {
         return qtrue;
     }
-    delta = cls.realtime - cl.outPackets[oldPacketNum].p_realtime;
+    delta = (int)((com_frameStartUs - cl.outPackets[oldPacketNum].p_realtimeUs + 500) / 1000);
     if (delta < 1000 / cl_maxpackets->integer) {
         return qfalse;
     }
@@ -1016,6 +1016,7 @@ void CL_WritePacket(void) {
 
     packetNum = clc.netchan.outgoingSequence & PACKET_MASK;
     cl.outPackets[packetNum].p_realtime = cls.realtime;
+    cl.outPackets[packetNum].p_realtimeUs = com_frameStartUs;
     cl.outPackets[packetNum].p_serverTime = oldcmd->serverTime;
     cl.outPackets[packetNum].p_cmdNumber = cl.cmdNumber;
     clc.lastPacketSentTime = cls.realtime;

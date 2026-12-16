@@ -362,6 +362,22 @@ static void GLimp_ClearProcAddresses(void) {
 #undef GLE
 }
 
+static qboolean GLimp_PointOnDisplay(const SDL_Point* point) {
+    int count = 0, i;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    qboolean inside = qfalse;
+
+    for (i = 0; displays && i < count && !inside; i++) {
+        SDL_Rect bounds;
+
+        if (SDL_GetDisplayBounds(displays[i], &bounds) && SDL_PointInRect(point, &bounds)) {
+            inside = qtrue;
+        }
+    }
+    SDL_free(displays);
+    return inside;
+}
+
 static void GLimp_PlaceWindow(qboolean center) {
     SDL_Rect usable;
     int x, y, w, h, nx, ny;
@@ -380,6 +396,17 @@ static void GLimp_PlaceWindow(qboolean center) {
     if (center) {
         nx = usable.x + (usable.w - w) / 2;
         ny = usable.y + (usable.h - h) / 2;
+    }
+    if (w + left + right <= usable.w) {
+        if (nx + w + right > usable.x + usable.w) {
+            nx = usable.x + usable.w - w - right;
+        }
+        if (nx - left < usable.x) {
+            nx = usable.x + left;
+        }
+    }
+    if (h + top + bottom <= usable.h && ny + h + bottom > usable.y + usable.h) {
+        ny = usable.y + usable.h - h - bottom;
     }
     if (ny - top < usable.y) {
         ny = usable.y + top;
@@ -541,7 +568,7 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
 
         saved.x = xpos->integer;
         saved.y = ypos->integer;
-        if ((saved.x || saved.y) && SDL_GetDisplayForPoint(&saved)) {
+        if ((saved.x || saved.y) && GLimp_PointOnDisplay(&saved)) {
             x = saved.x;
             y = saved.y;
         }

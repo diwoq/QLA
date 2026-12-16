@@ -865,7 +865,8 @@ static void CG_LoadWeapon(int weaponNum) {
             for (i = 0; i < NUM_OSP_LIGHTNING_STYLES; i++) {
                 cgs.media.lightningShader[NUM_LIGHTNING_STYLES + i] =
                     trap_R_RegisterShader(cg_ospLightningShaders[i]);
-                cgs.media.lightningFadedShader[NUM_LIGHTNING_STYLES + i] = 0;
+                cgs.media.lightningFadedShader[NUM_LIGHTNING_STYLES + i] =
+                    trap_R_RegisterShader(va("%sFaded", cg_ospLightningShaders[i]));
                 if (!cgs.media.lightningShader[NUM_LIGHTNING_STYLES + i] &&
                     trap_Cvar_VariableValue("developer") > 0.0f) {
                     CG_Printf("OSP lightning shader %s not found, style %i will use the default beam\n",

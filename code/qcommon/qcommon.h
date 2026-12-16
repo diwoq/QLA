@@ -672,6 +672,7 @@ extern int time_frontend;
 extern int time_backend;
 
 extern int com_frameTime;
+extern int64_t com_frameStartUs;
 
 extern qboolean com_errorEntered;
 extern qboolean com_fullyInitialized;

@@ -188,3 +188,152 @@ lightningBolt5Tinted
 		alphagen entity
 	}
 }
+
+lightningBoltNewFaded
+{
+	nopicmip
+	nomipmaps
+	cull none
+	{
+		map gfx/misc/ioql-osp/lightning0.tga
+		alphagen entity
+	blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.5 0 1.1
+		tcmod scale  2 1
+		tcMod scroll -5 0
+	}
+	{
+		map gfx/misc/ioql-osp/lightning0.tga
+		alphagen entity
+	blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.8 0 1.1
+		tcmod scale  -1.3 -1
+		tcMod scroll -7.2 0
+	}
+}
+
+lightningBoltFaded
+{
+  nopicmip
+  nomipmaps
+  cull none
+  {
+    map gfx/misc/ioql-osp/lightning1.tga
+    alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		tcMod scale 1 1
+		tcMod scroll -2.5 0
+  }
+  {
+    map gfx/misc/ioql-osp/lightning1.tga
+    alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		tcMod scale -1 -1
+		tcMod scroll -6 0
+  }
+}
+
+lightningBoltNew2Faded
+{
+  nopicmip
+  nomipmaps
+  cull none
+  {
+    map gfx/misc/ioql-osp/lightning2.tga
+    alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		tcMod scale 1.5 1
+		tcMod scroll -1.8 0
+  }
+  {
+    map gfx/misc/ioql-osp/lightning2.tga
+    alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		tcMod scale -1.5 -1
+		tcMod scroll -4 0
+  }
+}
+
+lightningBoltNew3Faded
+{
+  nopicmip
+  nomipmaps
+  cull none
+  {
+    map gfx/misc/ioql-osp/lightning3.tga
+    alphagen entity
+	blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.5 0 7.1
+		tcMod scroll -5 0
+  }
+  {
+    map gfx/misc/ioql-osp/lightning3.tga
+    alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.8 0 8.1
+		tcMod scroll -7.2 0
+  }
+}
+
+lightningBoltNew4Faded
+{
+	nopicmip
+	cull disable
+	{
+		map gfx/misc/ioql-osp/lightning4.tga
+		alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		tcMod scale 4 1
+		tcMod scroll -4 0
+	}
+}
+
+lightningBoltNew5Faded
+{
+	nopicmip
+	cull disable
+	{
+		map gfx/misc/ioql-osp/lightning5.tga
+		alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.1 0 3
+	}
+}
+
+lightningBoltNew6Faded
+{
+  nopicmip
+  nomipmaps
+  cull none
+    {
+        map gfx/misc/ioql-osp/lightning6.tga
+        alphagen entity
+        blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.1 0 3
+  }
+  {
+        map gfx/misc/ioql-osp/lightning6.tga
+        alphagen entity
+        blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.1 0 3
+	}
+}
+
+lightningBoltNew7Faded
+{
+  nopicmip
+  nomipmaps
+  cull none
+    {
+		map gfx/misc/ioql-osp/lightning7.tga
+		alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.1 0 3
+  }
+  {
+        map gfx/misc/ioql-osp/lightning7.tga
+        alphagen entity
+        blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.1 0 3
+	}
+}

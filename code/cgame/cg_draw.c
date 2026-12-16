@@ -4558,13 +4558,12 @@ static void CG_Draw2D(stereoFrame_t stereoFrame) {
 		CG_SetWidescreen(WIDESCREEN_STRETCH);
 		CG_DrawSpecTeamVitals();
 	} else {
+		if (!cg.showScores && cg.predictedPlayerState.pm_type != PM_DEAD && cg_drawStatus.integer) {
+			CG_PaintHudMenus();
+			cg_hudPainted = qtrue;
+			CG_DrawTimedMenus();
+		}
 		if (!cg.showScores && cg.snap->ps.stats[STAT_HEALTH] > 0) {
-			if (cg_drawStatus.integer) {
-				CG_PaintHudMenus();
-				cg_hudPainted = qtrue;
-				CG_DrawTimedMenus();
-			}
-
 			CG_SetWidescreen(WIDESCREEN_CENTER);
 			CG_DrawAmmoWarning();
 			CG_DrawProxWarning();
