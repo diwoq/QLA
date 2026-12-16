@@ -158,7 +158,7 @@ Q_EXPORT intptr_t vmMain(int command, intptr_t arg0, intptr_t arg1, intptr_t arg
             return UI_ConsoleCommand(arg0);
 
         case UI_DRAW_CONNECT_SCREEN:
-            UI_DrawConnectScreen(arg0);
+            UI_DrawConnectScreen(arg0, arg1);
             return 0;
         case UI_HASUNIQUECDKEY:
             return qtrue;
@@ -5467,7 +5467,7 @@ static qboolean UI_RedirectKey(int key, qboolean down) {
     return qtrue;
 }
 
-void UI_DrawConnectScreen(qboolean overlay) {
+void UI_DrawConnectScreen(qboolean overlay, qboolean q3a) {
     char* s;
     uiClientState_t cstate;
     char info[MAX_INFO_VALUE];
@@ -5476,7 +5476,15 @@ void UI_DrawConnectScreen(qboolean overlay) {
 
     menuDef_t* menu = Menus_FindByName("Connect");
 
-    if (!overlay && menu) {
+    if (!overlay && q3a) {
+        float w = uiInfo.uiDC.glconfig.vidWidth, h = uiInfo.uiDC.glconfig.vidHeight;
+        float ratio = (w / h) * (620.0f / 1100.0f);
+        float u = ratio < 1 ? (1 - ratio) * 0.5f : 0;
+        float v = ratio > 1 ? (1 - 1 / ratio) * 0.5f : 0;
+        trap_R_SetColor(NULL);
+        trap_R_DrawStretchPic(0, 0, w, h, u, v, 1 - u, 1 - v,
+                              trap_R_RegisterShaderNoMip("ui/browser/q3a_loadscreen.png"));
+    } else if (!overlay && menu) {
         Menu_Paint(menu, qtrue);
     }
 

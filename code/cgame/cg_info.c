@@ -108,7 +108,11 @@ void CG_DrawInformation(void) {
     cgs.customSettings = atoi(CG_ConfigString(CS_CUSTOM_SETTINGS));
 
     s = Info_ValueForKey(info, "mapname");
+#ifdef CGAME_Q3A
+    levelshot = trap_R_RegisterShaderNoMip("ui/browser/q3a_loadscreen.png");
+#else
     levelshot = trap_R_RegisterShaderNoMip(va("levelshots/%s.tga", s));
+#endif
     if (!levelshot) {
         levelshot = trap_R_RegisterShaderNoMip("menu/art/unknownmap");
     }
@@ -125,8 +129,18 @@ void CG_DrawInformation(void) {
         return;
     }
 
+#ifdef CGAME_Q3A
+    {
+        float width = cgs.glconfig.vidWidth, height = cgs.glconfig.vidHeight;
+        float ratio = (width / height) * (620.0f / 1100.0f);
+        float u = ratio < 1 ? (1 - ratio) * 0.5f : 0;
+        float v = ratio > 1 ? (1 - 1 / ratio) * 0.5f : 0;
+        trap_R_DrawStretchPic(0, 0, width, height, u, v, 1 - u, 1 - v, levelshot);
+    }
+#else
     trap_R_DrawStretchPic(0, 0, (float)cgs.glconfig.vidWidth, (float)cgs.glconfig.vidHeight,
                           s1, 0, s2, 1.0f, levelshot);
+#endif
 
     CG_SetWidescreen(WIDESCREEN_LEFT);
 

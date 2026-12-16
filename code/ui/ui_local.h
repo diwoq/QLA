@@ -367,7 +367,7 @@ extern void UI_SetupMenu(void);
 extern void UI_TeamMainMenu(void);
 extern void TeamMain_Cache(void);
 
-extern void UI_DrawConnectScreen(qboolean overlay);
+extern void UI_DrawConnectScreen(qboolean overlay, qboolean q3a);
 
 extern void UI_ControlsMenu(void);
 extern void Controls_Cache(void);

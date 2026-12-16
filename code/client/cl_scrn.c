@@ -387,14 +387,14 @@ void SCR_DrawScreenField(stereoFrame_t stereoFrame) {
             case CA_CHALLENGING:
             case CA_CONNECTED:
                 VM_Call(uivm, UI_REFRESH, cls.realtime);
-                VM_Call(uivm, UI_DRAW_CONNECT_SCREEN, qfalse);
+                VM_Call(uivm, UI_DRAW_CONNECT_SCREEN, qfalse, CL_UsesQ3A());
                 break;
             case CA_LOADING:
             case CA_PRIMED:
                 CL_CGameRendering(stereoFrame);
 
                 VM_Call(uivm, UI_REFRESH, cls.realtime);
-                VM_Call(uivm, UI_DRAW_CONNECT_SCREEN, qtrue);
+                VM_Call(uivm, UI_DRAW_CONNECT_SCREEN, qtrue, CL_UsesQ3A());
                 break;
             case CA_ACTIVE:
                 CL_CGameRendering(stereoFrame);
