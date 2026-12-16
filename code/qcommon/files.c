@@ -3147,6 +3147,13 @@ static qboolean FS_Q3ADownloadableName(const char* name) {
 		return qfalse;
 	}
 	base++;
+	// QLA runs its own OSP client. This policy only affects automatic downloads,
+	// never the list of mounted packages or the pure checksum response.
+	if (!Q_stricmp(base, "zz-osp-pak0") || !Q_stricmp(base, "zz-osp-pak1") ||
+	    !Q_stricmp(base, "zz-osp-pak2") || !Q_stricmp(base, "zz-osp-pak3") ||
+	    !Q_stricmp(base, "zz-osp-server3a")) {
+		return qfalse;
+	}
 	if (!*base || *base == '.' || strstr(base, "..") || FS_IsReservedPakName(name) ||
 	    FS_Q3APakIndex(base, "") >= 0 || !Q_stricmp(base, "bin") ||
 	    strlen(name) + sizeof(".pk3") > MAX_QPATH) {
