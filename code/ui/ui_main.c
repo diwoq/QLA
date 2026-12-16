@@ -5312,6 +5312,35 @@ void Text_PaintCenter_AutoWrapped(float x, float y, float xmax, float ystep, flo
     }
 }
 
+static float uiDownloadShown;
+static int uiDownloadTime;
+
+static void UI_DrawDownloadBar(float centerPoint, float y, float frac) {
+    vec4_t shadow = {0.0f, 0.0f, 0.0f, 1.0f};
+    vec4_t back = {0.0f, 0.0f, 0.0f, 0.6f};
+    float w = 360.0f, h = 24.0f, b = 2.0f, in = 4.0f, x = centerPoint - w * 0.5f;
+    int now = uiInfo.uiDC.realTime;
+    int dt = now - uiDownloadTime;
+
+    if (frac < 0.0f) {
+        frac = 0.0f;
+    } else if (frac > 1.0f) {
+        frac = 1.0f;
+    }
+    if (frac < uiDownloadShown || dt < 0 || dt > 500) {
+        uiDownloadShown = frac;
+    } else {
+        uiDownloadShown += (frac - uiDownloadShown) * (dt >= 150 ? 1.0f : dt / 150.0f);
+    }
+    uiDownloadTime = now;
+    UI_FillRect(x + b, y + b, w, h, shadow);
+    UI_FillRect(x, y, w, h, back);
+    if (uiDownloadShown > 0.0f) {
+        UI_FillRect(x + in, y + in, (w - in * 2.0f) * uiDownloadShown, h - in * 2.0f, colorWhite);
+    }
+    _UI_DrawRect(x, y, w, h, b, colorWhite);
+}
+
 static void UI_DisplayDownloadInfo(const char* downloadName, float centerPoint, float yStart, float scale) {
     static char dlText[] = "Downloading:";
     static char etaText[] = "Estimated time left:";
@@ -5335,8 +5364,8 @@ static void UI_DisplayDownloadInfo(const char* downloadName, float centerPoint, 
 
     UI_SetColor(colorWhite);
     Text_PaintCenter(centerPoint, yStart + 112, scale, colorWhite, dlText, 0);
-    Text_PaintCenter(centerPoint, yStart + 192, scale, colorWhite, etaText, 0);
-    Text_PaintCenter(centerPoint, yStart + 248, scale, colorWhite, xferText, 0);
+    Text_PaintCenter(centerPoint, yStart + 228, scale, colorWhite, etaText, 0);
+    Text_PaintCenter(centerPoint, yStart + 284, scale, colorWhite, xferText, 0);
 
     if (downloadSize > 0) {
         s = va("%s (%d%%)", downloadName,
@@ -5346,13 +5375,14 @@ static void UI_DisplayDownloadInfo(const char* downloadName, float centerPoint, 
     }
 
     Text_PaintCenter(centerPoint, yStart + 136, scale, colorWhite, s, 0);
+    UI_DrawDownloadBar(centerPoint, yStart + 146, downloadSize > 0 ? (float)downloadCount / downloadSize : 0.0f);
 
     UI_ReadableSize(dlSizeBuf, sizeof dlSizeBuf, downloadCount);
     UI_ReadableSize(totalSizeBuf, sizeof totalSizeBuf, downloadSize);
 
     if (downloadCount < 4096 || !downloadTime) {
-        Text_PaintCenter(leftWidth, yStart + 216, scale, colorWhite, "estimating", 0);
-        Text_PaintCenter(leftWidth, yStart + 160, scale, colorWhite, va("(%s of %s copied)", dlSizeBuf, totalSizeBuf), 0);
+        Text_PaintCenter(leftWidth, yStart + 252, scale, colorWhite, "estimating", 0);
+        Text_PaintCenter(leftWidth, yStart + 196, scale, colorWhite, va("(%s of %s copied)", dlSizeBuf, totalSizeBuf), 0);
     } else {
         if ((uiInfo.uiDC.realTime - downloadTime) / 1000) {
             xferRate = downloadCount / ((uiInfo.uiDC.realTime - downloadTime) / 1000);
@@ -5367,19 +5397,19 @@ static void UI_DisplayDownloadInfo(const char* downloadName, float centerPoint, 
             UI_PrintTime(dlTimeBuf, sizeof dlTimeBuf,
                          (n - (((downloadCount / 1024) * n) / (downloadSize / 1024))) * 1000);
 
-            Text_PaintCenter(leftWidth, yStart + 216, scale, colorWhite, dlTimeBuf, 0);
-            Text_PaintCenter(leftWidth, yStart + 160, scale, colorWhite, va("(%s of %s copied)", dlSizeBuf, totalSizeBuf), 0);
+            Text_PaintCenter(leftWidth, yStart + 252, scale, colorWhite, dlTimeBuf, 0);
+            Text_PaintCenter(leftWidth, yStart + 196, scale, colorWhite, va("(%s of %s copied)", dlSizeBuf, totalSizeBuf), 0);
         } else {
-            Text_PaintCenter(leftWidth, yStart + 216, scale, colorWhite, "estimating", 0);
+            Text_PaintCenter(leftWidth, yStart + 252, scale, colorWhite, "estimating", 0);
             if (downloadSize) {
-                Text_PaintCenter(leftWidth, yStart + 160, scale, colorWhite, va("(%s of %s copied)", dlSizeBuf, totalSizeBuf), 0);
+                Text_PaintCenter(leftWidth, yStart + 196, scale, colorWhite, va("(%s of %s copied)", dlSizeBuf, totalSizeBuf), 0);
             } else {
-                Text_PaintCenter(leftWidth, yStart + 160, scale, colorWhite, va("(%s copied)", dlSizeBuf), 0);
+                Text_PaintCenter(leftWidth, yStart + 196, scale, colorWhite, va("(%s copied)", dlSizeBuf), 0);
             }
         }
 
         if (xferRate) {
-            Text_PaintCenter(leftWidth, yStart + 272, scale, colorWhite, va("%s/Sec", xferRateBuf), 0);
+            Text_PaintCenter(leftWidth, yStart + 308, scale, colorWhite, va("%s/Sec", xferRateBuf), 0);
         }
     }
 }

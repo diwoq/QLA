@@ -362,7 +362,7 @@ typedef struct {
 } heMode_t;
 
 static const heMode_t heModes[] = {
-    {GT_FFA, "FFA"}, {GT_DUEL, "Duel"}, {GT_TEAM, "TDM"}, {GT_CA, "CA"}, {GT_CTF, "CTF"}, {GT_FREEZE, "FT"},
+    {GT_FFA, "FFA"}, {GT_DUEL, "Duel"}, {GT_TEAM, "TDM"}, {GT_CA, "CA"}, {GT_CTF, "CTF"}, {GT_FREEZE, "FT"}, {GT_AD, "AD"},
 };
 
 static const struct {

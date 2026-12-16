@@ -1592,7 +1592,7 @@ void Con_DrawNotify(void) {
     float barWidth = SCREEN_WIDTH;
     floatint_t fi;
     const char* label;
-    int skip;
+    float labelBounds[5];
 
     if (Key_GetCatcher() & KEYCATCH_UI) {
         return;
@@ -1618,17 +1618,15 @@ void Con_DrawNotify(void) {
 
     if (chat_playerNum != -1) {
         label = "reply:";
-        skip = 7;
     } else if (chat_team) {
         label = "say team:";
-        skip = 11;
     } else {
         label = "say:";
-        skip = 6;
     }
 
     Con_DrawStringTTF((int)x, (int)y, label, textColor, CON_CELL_WIDTH, CON_CELL_HEIGHT, 1);
-    Con_DrawFieldTTF(&chatField, (int)(CON_CELL_WIDTH * skip + con.xadjust), (int)y,
+    re.TextBounds(label, 0, CON_FONT_MONO, CON_CELL_WIDTH * CON_FONT_SCALE, -1, labelBounds);
+    Con_DrawFieldTTF(&chatField, (int)x + (int)labelBounds[2] + CON_CELL_WIDTH, (int)y,
                      CON_CELL_WIDTH, CON_CELL_HEIGHT, qtrue, textColor);
 }
 

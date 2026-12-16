@@ -194,6 +194,93 @@ qboolean Sys_StartSteam(void) {
 #endif
 }
 
+#ifndef __APPLE__
+static const char* const steamRoots[] = {
+    "/.steam/steam",
+    "/.local/share/Steam",
+    "/.var/app/com.valvesoftware.Steam/.local/share/Steam",
+};
+
+static qboolean Sys_QLHasPak(const char* qlDir) {
+    char path[MAX_OSPATH];
+    struct stat st;
+
+    Com_sprintf(path, sizeof(path), "%s/" BASEGAME_DIR "/pak00.pk3", qlDir);
+    return !stat(path, &st) && S_ISREG(st.st_mode) ? qtrue : qfalse;
+}
+
+static qboolean Sys_SteamQLFromLibraries(const char* steamRoot, char* out, int outSize) {
+    static const char* const vdfs[] = {"steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"};
+    char vdfPath[MAX_OSPATH];
+    char* buf;
+    const char* p;
+    FILE* f;
+    long size;
+    size_t got;
+    int i;
+
+    for (i = 0; i < ARRAY_LEN(vdfs); i++) {
+        Com_sprintf(vdfPath, sizeof(vdfPath), "%s/%s", steamRoot, vdfs[i]);
+        f = fopen(vdfPath, "rb");
+        if (!f) {
+            continue;
+        }
+
+        fseek(f, 0, SEEK_END);
+        size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (size <= 0 || size > 4 * 1024 * 1024) {
+            fclose(f);
+            continue;
+        }
+
+        buf = Z_Malloc(size + 1);
+        got = fread(buf, 1, size, f);
+        fclose(f);
+        buf[got] = '\0';
+
+        p = buf;
+        while ((p = strstr(p, "\"path\"")) != NULL) {
+            char lib[MAX_OSPATH];
+            char cand[MAX_OSPATH];
+            int n = 0;
+
+            p += 6;
+            while (*p && *p != '"') {
+                p++;
+            }
+            if (*p != '"') {
+                break;
+            }
+            p++;
+            while (*p && *p != '"' && n < (int)sizeof(lib) - 1) {
+                if (*p == '\\' && p[1]) {
+                    lib[n++] = p[1];
+                    p += 2;
+                } else {
+                    lib[n++] = *p++;
+                }
+            }
+            lib[n] = '\0';
+            if (*p == '"') {
+                p++;
+            }
+
+            Com_sprintf(cand, sizeof(cand), "%s/steamapps/common/" STEAMPATH_NAME, lib);
+            if (Sys_QLHasPak(cand)) {
+                Q_strncpyz(out, cand, outSize);
+                Z_Free(buf);
+                return qtrue;
+            }
+        }
+
+        Z_Free(buf);
+    }
+
+    return qfalse;
+}
+#endif
+
 char* Sys_SteamPath(void) {
     static const char* const places[] = {
 #ifdef __APPLE__
@@ -214,6 +301,14 @@ char* Sys_SteamPath(void) {
             steamPath[0] = '\0';
         }
     }
+#ifndef __APPLE__
+    for (i = 0; !steamPath[0] && home && home[0] && i < ARRAY_LEN(steamRoots); i++) {
+        char root[MAX_OSPATH];
+
+        Com_sprintf(root, sizeof(root), "%s%s", home, steamRoots[i]);
+        Sys_SteamQLFromLibraries(root, steamPath, sizeof(steamPath));
+    }
+#endif
 
     return steamPath;
 }

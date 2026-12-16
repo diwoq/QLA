@@ -212,7 +212,7 @@ static void ST_Read(int i) {
         ST_ReadBind(i);
         return;
     }
-    trap_Cvar_VariableStringBuffer(stCvars[i].cvar, st.values[i], sizeof(st.values[i]));
+    trap_Cvar_LatchedVariableStringBuffer(stCvars[i].cvar, st.values[i], sizeof(st.values[i]));
 }
 
 static void ST_ReadAll(void) {
@@ -934,7 +934,9 @@ static void ST_DrawBool(int i, float x, float y, const smRect_t* clip) {
     qboolean on = atoi(st.values[i]) != 0;
     float pad = SM_Len(8.0f), h = SM_Len(36.0f);
     float base = y + SM_Len(9.0f) + SM_Ascent(FONT_SANS, 15);
-    float width = SM_Len(64.0f);
+    float onWidth = SM_AdvanceBold(FONT_SANS, 15, "On", -1, qtrue);
+    float offWidth = SM_AdvanceBold(FONT_SANS, 15, "Off", -1, qfalse);
+    float width = MAX(SM_Len(64.0f), 2 * pad + MAX(onWidth, offWidth));
 
     if (SM_Over(ST_HIT_BOOL, i)) {
         SM_Fill(x, y, width, h, strHover, clip);
@@ -2011,6 +2013,7 @@ static void ST_DrawRow(int i, float y, const smRect_t* clip) {
         stTipRowH = h;
     }
     SM_Fill(x, y, w, h, stLayout[i].odd ? strRowOdd : strRowEven, clip);
+    SM_Hit(x, y, w, h, ST_HIT_ROW, i, clip);
     if (SM_TextInside(base, 15, clip)) {
         float tw = cx - x - STR_ROW_PAD - 10;
 
@@ -2024,7 +2027,6 @@ static void ST_DrawRow(int i, float y, const smRect_t* clip) {
                    ST_HIT_RESET, i, clip);
         }
     }
-    SM_Hit(x, y, w, h, ST_HIT_ROW, i, clip);
 
     switch (cv->widget) {
         case ST_BOOL:

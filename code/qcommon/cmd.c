@@ -772,6 +772,8 @@ void Cmd_Init(void) {
     Cmd_AddCommand("man", Cmd_Help_f);
     Cmd_SetCommandCompletionFunc("man", Cmd_CompleteHelp);
     Cmd_AddCommand("searchhelp", Cmd_SearchHelp_f);
+    Cmd_AddCommand("search", Cmd_SearchHelp_f);
+    Cmd_AddCommand("s", Cmd_SearchHelp_f);
 
     Cmd_SetHelp("cmdlist", "lists and filters all commands\n"
                            "The optional argument filters the list, '*' matches 0 or more characters.\n"
@@ -791,4 +793,8 @@ void Cmd_Init(void) {
                        "Usage: " S_COLOR_CMD "man " S_COLOR_VAL "<cvar|command>");
     Cmd_SetHelp("searchhelp", "lists the cvars and commands whose name or help contain a text\n"
                               "Usage: " S_COLOR_CMD "searchhelp " S_COLOR_VAL "<text>");
+    Cmd_SetHelp("search", "lists the cvars and commands whose name or help contain a text\n"
+                          "Same as " S_COLOR_CMD "searchhelp" S_COLOR_HELP ".");
+    Cmd_SetHelp("s", "lists the cvars and commands whose name or help contain a text\n"
+                     "Same as " S_COLOR_CMD "searchhelp" S_COLOR_HELP ".");
 }
