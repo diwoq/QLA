@@ -75,8 +75,8 @@ static int QLShaderTextNames(int* sizes, qboolean fill) {
 		char* p = start[i];
 
 		while (p && (i == 0 || p < s_qlShaderExtensions)) {
-			const char* oldp = p;
-			const char* token = COM_ParseExt(&p, qtrue);
+			char* oldp = p;
+			char* token = COM_ParseExt(&p, qtrue);
 
 			if (!*token || (i == 1 && p > s_qlShaderExtensions)) {
 				break;

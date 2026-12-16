@@ -1077,8 +1077,9 @@ void Sys_SetFloatEnv(void) {
 void Sys_PlatformInit(void) {
     const char* term = getenv("TERM");
 
-    signal(SIGHUP, Sys_SigHandler);
-    signal(SIGQUIT, Sys_SigHandler);
+    signal(SIGHUP, Sys_QuitSignalHandler);
+    signal(SIGQUIT, Sys_QuitSignalHandler);
+    signal(SIGTERM, Sys_QuitSignalHandler);
     signal(SIGTRAP, Sys_SigHandler);
     signal(SIGABRT, Sys_SigHandler);
     signal(SIGBUS, Sys_SigHandler);
