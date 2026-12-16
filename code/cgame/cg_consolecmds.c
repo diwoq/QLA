@@ -406,6 +406,38 @@ static void CG_Readyup_f(void) {
     }
 }
 
+#ifdef CGAME_Q3A
+const clientInfo_t* CG_Q3AMenuPlayer(void) {
+    const clientInfo_t* ci;
+    if (!cg.snap || cg.demoPlayback || cg.intermissionStarted == 1 ||
+        cg.snap->ps.pm_type == PM_INTERMISSION || cg.clientNum < 0 || cg.clientNum >= MAX_CLIENTS) {
+        return NULL;
+    }
+    ci = &cgs.clientinfo[cg.clientNum];
+    return ci->infoValid && !ci->q3aCoach ? ci : NULL;
+}
+
+static void CG_Q3AMenuTeam_f(void) {
+    const clientInfo_t* ci = CG_Q3AMenuPlayer();
+    const char* action = CG_Argv(1);
+    qboolean teams = cgs.gametype >= GT_TEAM;
+
+    if (ci) {
+        if (!Q_stricmp(action, "auto") && ci->team == TEAM_SPECTATOR) {
+            // OSP recognizes "any" explicitly. BaseQ3A falls through to PickTeam.
+            trap_SendClientCommand(teams ? "team any" : "team free");
+        } else if (!Q_stricmp(action, "red") && teams && ci->team != TEAM_RED) {
+            trap_SendClientCommand("team red");
+        } else if (!Q_stricmp(action, "blue") && teams && ci->team != TEAM_BLUE) {
+            trap_SendClientCommand("team blue");
+        } else if (!Q_stricmp(action, "spectator") && ci->team != TEAM_SPECTATOR) {
+            trap_SendClientCommand("team spectator");
+        }
+    }
+    CG_CloseMenus();
+}
+#endif
+
 static void CG_Team_f(void) {
     char message[128];
     char command[128];
@@ -1061,6 +1093,9 @@ static consoleCommand_t commands[] = {
     {"-chat", CG_ChatUp_f},
     {"readyup", CG_Readyup_f},
     {"team", CG_Team_f},
+#ifdef CGAME_Q3A
+    {"q3a_menuTeam", CG_Q3AMenuTeam_f},
+#endif
     {"togglechathistory", CG_ToggleChatHistory_f},    {"forfeit", CG_Forfeit_f},
     {"ragequit", CG_Ragequit_f},
     {"setteamcolor", CG_SetTeamColor_f},

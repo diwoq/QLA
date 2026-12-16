@@ -1692,18 +1692,22 @@ void UI_BuildPlayerList(void) {
     int n, count, team, team2, playerTeamNumber;
     char info[MAX_INFO_STRING];
 
+    int playerBase = trap_Cvar_VariableValue(Q3A_ASSETS_CVAR) ? Q3A_CS_PLAYERS : CS_PLAYERS;
+    qboolean q3aCA = playerBase == Q3A_CS_PLAYERS && trap_Cvar_VariableValue("cg_gametype") == Q3A_GT_CA;
+
     trap_GetClientState(&cs);
-    trap_GetConfigString(CS_PLAYERS + cs.clientNum, info, MAX_INFO_STRING);
+    trap_GetConfigString(playerBase + cs.clientNum, info, MAX_INFO_STRING);
     uiInfo.playerNumber = cs.clientNum;
     uiInfo.teamLeader = atoi(Info_ValueForKey(info, "tl"));
     team = atoi(Info_ValueForKey(info, "t"));
+    if (q3aCA) team = BG_Q3ACATeam(team, info);
     trap_GetConfigString(CS_SERVERINFO, info, sizeof(info));
     count = atoi(Info_ValueForKey(info, "sv_maxclients"));
     uiInfo.playerCount = 0;
     uiInfo.myTeamCount = 0;
     playerTeamNumber = 0;
-    for (n = 0; n < count; n++) {
-        trap_GetConfigString(CS_PLAYERS + n, info, MAX_INFO_STRING);
+    for (n = 0; n < count && n < MAX_CLIENTS; n++) {
+        trap_GetConfigString(playerBase + n, info, MAX_INFO_STRING);
 
         if (info[0]) {
             Q_strncpyz(uiInfo.playerNames[uiInfo.playerCount], Info_ValueForKey(info, "n"), MAX_NAME_LENGTH);
@@ -1711,6 +1715,7 @@ void UI_BuildPlayerList(void) {
             uiInfo.clientNums[uiInfo.playerCount] = n;
             uiInfo.playerCount++;
             team2 = atoi(Info_ValueForKey(info, "t"));
+            if (q3aCA) team2 = BG_Q3ACATeam(team2, info);
             if (team2 == team) {
                 Q_strncpyz(uiInfo.teamNames[uiInfo.myTeamCount], Info_ValueForKey(info, "n"), MAX_NAME_LENGTH);
                 Q_CleanStr(uiInfo.teamNames[uiInfo.myTeamCount]);

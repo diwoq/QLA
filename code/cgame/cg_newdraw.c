@@ -4547,6 +4547,12 @@ void CG_EventHandling(int type) {
         CG_ReadResolution();
     } else if (type == CGAME_EVENT_ESCAPE) {
         CG_HudEdit_Escape();
+#ifdef CGAME_Q3A
+        if (cg.showJoinMenu) {
+            CG_CloseMenus();
+            return;
+        }
+#endif
         CG_HideJoinMenu();
     }
 }

@@ -796,36 +796,22 @@ void CG_UpdateAllModelScales(void) {
 #ifdef CGAME_Q3A
 static void CG_Q3AParseTeam(clientInfo_t* ci, const char* configstring) {
     int status, side;
-    const char* rt;
 
     ci->q3aSessionTeam = ci->team;
     if (cgs.gametype != GT_CA) {
         return;
     }
-    if (ci->team == TEAM_RED || ci->team == TEAM_BLUE) {
-        return;
-    }
-
-    ci->team = TEAM_SPECTATOR;
+    ci->team = BG_Q3ACATeam(ci->q3aSessionTeam, configstring);
     if (ci->q3aSessionTeam != TEAM_SPECTATOR) {
         return;
     }
 
     // Team observers also get rt. st contains the observed side and the coach bit.
     status = atoi(Info_ValueForKey(configstring, "st"));
-    if (status) {
-        side = status & 7;
-        if ((status & ~15) == 0 && (side == TEAM_RED || side == TEAM_BLUE)) {
-            ci->q3aSpectatorTeam = side;
-            ci->q3aCoach = (status & 8) != 0;
-        }
-        return;
-    }
-
-    rt = Info_ValueForKey(configstring, "rt");
-    side = atoi(rt);
-    if ((side == TEAM_RED || side == TEAM_BLUE) && rt[0] && !rt[1]) {
-        ci->team = side;
+    side = status & 7;
+    if ((status & ~15) == 0 && (side == TEAM_RED || side == TEAM_BLUE)) {
+        ci->q3aSpectatorTeam = side;
+        ci->q3aCoach = (status & 8) != 0;
     }
 }
 

@@ -1987,6 +1987,9 @@ int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPl
 void CG_CloseMenus(void);
 void CG_HideJoinMenu(void);
 void CG_UpdateJoinMenu(void);
+#ifdef CGAME_Q3A
+const clientInfo_t* CG_Q3AMenuPlayer(void);
+#endif
 void CG_CacheMenus(void);
 void CG_DrawSpectatorHud(void);
 void CG_DrawSpectator(float x, float y);

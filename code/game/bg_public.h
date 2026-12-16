@@ -753,6 +753,21 @@ typedef enum {
     TEAM_NUM_TEAMS
 } team_t;
 
+// Q3A and QL assign different numbers to CA. In Q3A a dead player may
+// have a spectator session while retaining a side for the next round.
+#define Q3A_GT_CA 5
+static ID_INLINE team_t BG_Q3ACATeam(team_t session, const char* info) {
+    const char* rt;
+    if (session == TEAM_RED || session == TEAM_BLUE) return session;
+    if (session != TEAM_SPECTATOR || atoi(Info_ValueForKey(info, "st"))) return TEAM_SPECTATOR;
+    rt = Info_ValueForKey(info, "rt");
+    if (rt[0] && !rt[1]) {
+        if (rt[0] == '1') return TEAM_RED;
+        if (rt[0] == '2') return TEAM_BLUE;
+    }
+    return TEAM_SPECTATOR;
+}
+
 #define TEAM_LOCATION_UPDATE_TIME 1000
 
 #define TEAM_MAXOVERLAY 32

@@ -1147,10 +1147,32 @@ void Script_SetCvar(itemDef_t* item, char** args) {
     }
 }
 
+// Both the UI and cgame load stock QL menus. Resolve the local role in cgame
+// when the queued action runs, including when the spectator is following.
+static const char* Menu_TeamCommand(itemDef_t* item, const char* command) {
+    menuDef_t* menu = item->parent;
+    const char* name = menu ? menu->window.name : NULL;
+    const char* action = command;
+
+    if (!Q_stricmpn(action, "cmd ", 4)) action += 4;
+    if (Q_stricmpn(action, "team ", 5) || !name ||
+        (Q_stricmp(name, "ingame_about") && Q_stricmp(name, "joingame_menu") &&
+         Q_stricmp(name, "ingame_join")) || !DC->getCVarValue(Q3A_ASSETS_CVAR)) {
+        return command;
+    }
+
+    action += 5;
+    if (!Q_stricmp(action, "a") || !Q_stricmp(action, "free")) return "q3a_menuTeam auto";
+    if (!Q_stricmp(action, "r") || !Q_stricmp(action, "red")) return "q3a_menuTeam red";
+    if (!Q_stricmp(action, "b") || !Q_stricmp(action, "blue")) return "q3a_menuTeam blue";
+    if (!Q_stricmp(action, "s") || !Q_stricmp(action, "spectator")) return "q3a_menuTeam spectator";
+    return command;
+}
+
 void Script_Exec(itemDef_t* item, char** args) {
     const char* val;
     if (String_Parse(args, &val)) {
-        DC->executeText(EXEC_APPEND, va("%s ; ", val));
+        DC->executeText(EXEC_APPEND, va("%s ; ", Menu_TeamCommand(item, val)));
     }
 }
 

@@ -3766,6 +3766,13 @@ static void CG_DrawTimeout(void) {
 
 void CG_UpdateJoinMenu(void) {
 	menuDef_t* menu;
+#ifdef CGAME_Q3A
+	const clientInfo_t* ci = CG_Q3AMenuPlayer();
+	if (!ci || ci->team != TEAM_SPECTATOR) {
+		CG_CloseMenus();
+		return;
+	}
+#endif
 
 	if (menuJoinGame == NULL) {
 		menuJoinGame = Menus_FindByName("joingame_menu");
@@ -3797,10 +3804,12 @@ void CG_UpdateJoinMenu(void) {
 		Menus_Activate(menu);
 	}
 
+#ifndef CGAME_Q3A
 	if (cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR) {
 		CG_CloseMenus();
 		return;
 	}
+#endif
 
 	Menu_Paint(menu, qtrue);
 }

@@ -592,6 +592,9 @@ void Cmd_CommandCompletion(void (*callback)(const char* s)) {
     cmd_function_t* cmd;
 
     for (cmd = cmd_functions; cmd; cmd = cmd->next) {
+        // Keep the internal team menu command callable without competing with quit.
+        if (!Q_stricmp(cmd->name, "q3a_menuTeam"))
+            continue;
         callback(cmd->name);
     }
 }

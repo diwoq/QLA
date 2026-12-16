@@ -1208,16 +1208,16 @@ int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPl
     CG_PredictPlayerState();
 
     {
-        static int wasSpectating = 0;
+#ifdef CGAME_Q3A
+        const clientInfo_t* ci = CG_Q3AMenuPlayer();
+        int isSpectating = ci && ci->team == TEAM_SPECTATOR;
+#else
         int isSpectating = (cg.predictedPlayerState.pm_type == PM_SPECTATOR);
-        if (!wasSpectating && isSpectating) {
-            trap_Cvar_Set("cg_spectating", "1");
-            trap_Cvar_Update(&cg_spectating);
-        } else if (wasSpectating && !isSpectating) {
-            trap_Cvar_Set("cg_spectating", "0");
+#endif
+        if (cg_spectating.integer != isSpectating) {
+            trap_Cvar_Set("cg_spectating", isSpectating ? "1" : "0");
             trap_Cvar_Update(&cg_spectating);
         }
-        wasSpectating = isSpectating;
     }
 
     cg.renderingThirdPerson = ((cgs.svCheats || cg.demoPlayback) && cg_thirdPerson.integer) ||
