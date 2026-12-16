@@ -3563,11 +3563,12 @@ static void UI_ServersSort(int column, qboolean force) {
 static void UI_InsertServerIntoDisplayList(int num, int position) {
     int i;
 
-    if (position < 0 || position > uiInfo.serverStatus.numDisplayServers) {
+    if (position < 0 || position > uiInfo.serverStatus.numDisplayServers ||
+        uiInfo.serverStatus.numDisplayServers >= MAX_DISPLAY_SERVERS) {
         return;
     }
     uiInfo.serverStatus.numDisplayServers++;
-    for (i = uiInfo.serverStatus.numDisplayServers; i > position; i--) {
+    for (i = uiInfo.serverStatus.numDisplayServers - 1; i > position; i--) {
         uiInfo.serverStatus.displayServers[i] = uiInfo.serverStatus.displayServers[i - 1];
     }
     uiInfo.serverStatus.displayServers[position] = num;
@@ -3983,6 +3984,7 @@ static void UI_ServerRefreshComplete(void) {
 }
 
 static int uiBrowserSource;
+static qboolean uiBrowserIncludeQ3A;
 static int uiQ3AMasterDeadline;
 
 static void UI_DoServerRefresh(void) {
@@ -4030,7 +4032,8 @@ void UI_Browser_StopQ3ARefresh(void) {
     UI_ServerRefreshComplete();
 }
 
-void UI_Browser_SetSource(int source) {
+void UI_Browser_SetSource(int source, qboolean includeQ3A) {
+    uiBrowserIncludeQ3A = includeQ3A;
     uiBrowserSource = (source >= 0 && source <= GLOBAL_SOURCE_Q3A) ? source : 0;
 }
 
@@ -4078,8 +4081,10 @@ static void UI_StartServerRefresh(qboolean full) {
     }
 
     uiInfo.serverStatus.refreshtime = uiInfo.uiDC.realTime + 5000;
-    if (ui_netSource.integer == AS_GLOBAL && uiBrowserSource == GLOBAL_SOURCE_Q3A) {
-        trap_Cmd_ExecuteText(EXEC_NOW, va("globalservers %d", GLOBAL_SOURCE_Q3A));
+    if (ui_netSource.integer == AS_GLOBAL && uiBrowserIncludeQ3A) {
+        trap_Cmd_ExecuteText(EXEC_NOW, uiBrowserSource == GLOBAL_SOURCE_Q3A
+            ? va("globalservers %d", GLOBAL_SOURCE_Q3A)
+            : va("globalservers %d steam %d", GLOBAL_SOURCE_Q3A, uiBrowserSource));
         uiQ3AMasterDeadline = trap_Milliseconds() + Q3A_MASTER_TIMEOUT;
         return;
     }

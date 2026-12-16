@@ -2950,6 +2950,7 @@ void CL_MotdPacket(netadr_t from) {
 
 void CL_InitServerInfo(serverInfo_t* server, netadr_t* address) {
     server->adr = *address;
+    server->q3a = qfalse;
     server->clients = 0;
     server->hostName[0] = '\0';
     server->mapName[0] = '\0';
@@ -3045,7 +3046,7 @@ void CL_ServersResponsePacket(const netadr_t* from, msg_t* msg, qboolean extende
         serverInfo_t* server = &cls.globalServers[count];
 
         for (j = 0; j < count; j++) {
-            if (NET_CompareAdr(cls.globalServers[j].adr, addresses[i]))
+            if (cls.globalServers[j].q3a && NET_CompareAdr(cls.globalServers[j].adr, addresses[i]))
                 break;
         }
 
@@ -3053,6 +3054,7 @@ void CL_ServersResponsePacket(const netadr_t* from, msg_t* msg, qboolean extende
             continue;
 
         CL_InitServerInfo(server, &addresses[i]);
+        server->q3a = qtrue;
         count++;
     }
 
@@ -4766,7 +4768,7 @@ static void CL_SetServerInfoByAddress(netadr_t from, const char* info, int ping)
     }
 
     for (i = 0; i < MAX_GLOBAL_SERVERS; i++) {
-        if (NET_CompareAdr(from, cls.globalServers[i].adr)) {
+        if ((!cls.q3aBrowser || cls.globalServers[i].q3a) && NET_CompareAdr(from, cls.globalServers[i].adr)) {
             CL_SetServerInfo(&cls.globalServers[i], info, ping);
         }
     }
@@ -5202,6 +5204,7 @@ void CL_GlobalServers_f(void) {
         Com_Memset(cl_pinglist, 0, sizeof(cl_pinglist));
     }
     cls.q3aBrowser = source == GLOBAL_SOURCE_Q3A;
+    cls.mixedBrowser = cls.q3aBrowser && !Q_stricmp(Cmd_Argv(2), "steam");
 
     for (i = 0; i < MAX_GLOBAL_SERVERS; i++) {
         qboolean visible = cls.globalServers[i].visible;
@@ -5213,12 +5216,16 @@ void CL_GlobalServers_f(void) {
     cls.numGlobalServerAddresses = 0;
     cls.pingUpdateSource = AS_GLOBAL;
     if (cls.q3aBrowser) {
-        Steam_StopServerList();
-        cl_steamServersPending = qfalse;
         CL_RequestQ3AServers();
-        return;
+        if (!cls.mixedBrowser) {
+            Steam_StopServerList();
+            cl_steamServersPending = qfalse;
+            return;
+        }
+        source = (int)Com_Clamp(0, GLOBAL_SOURCE_Q3A - 1, atoi(Cmd_Argv(3)));
     }
     cl_steamServersTaken = 0;
+    Com_Memset(cl_steamServerSlot, 0xff, sizeof(cl_steamServerSlot));
     cl_steamServersPending = qtrue;
 
     if (!Steam_RequestServerList(source)) {
@@ -5692,7 +5699,7 @@ static void CL_SteamDetailsFrame(void) {
     adr.port = BigShort(port);
 
     for (j = 0; j < cls.numglobalservers; j++) {
-        if (NET_CompareAdr(cls.globalServers[j].adr, adr)) {
+        if (!cls.globalServers[j].q3a && NET_CompareAdr(cls.globalServers[j].adr, adr)) {
             Q_strncpyz(name, cls.globalServers[j].hostName, sizeof(name));
             CL_SetServerInfo(&cls.globalServers[j], info, ping);
             Q_strncpyz(cls.globalServers[j].hostName, name, sizeof(name));
@@ -5705,11 +5712,12 @@ void CL_SteamServersFrame(void) {
     int i;
     int j;
 
-    if (cls.q3aBrowser) {
+    if (cls.q3aBrowser && !cls.mixedBrowser) {
         return;
     }
     count = Steam_ServerListCount();
-    while (cl_steamServersTaken < count && cls.numglobalservers < MAX_GLOBAL_SERVERS) {
+    while (cl_steamServersTaken < count && cl_steamServersTaken < MAX_GLOBAL_SERVERS &&
+           cls.numglobalservers < MAX_GLOBAL_SERVERS) {
         unsigned int ip = 0;
         unsigned short port = 0;
         int ping = 0;
@@ -5731,7 +5739,7 @@ void CL_SteamServersFrame(void) {
         adr.port = BigShort(port);
 
         for (j = 0; j < cls.numglobalservers; j++) {
-            if (NET_CompareAdr(cls.globalServers[j].adr, adr)) {
+            if (!cls.globalServers[j].q3a && NET_CompareAdr(cls.globalServers[j].adr, adr)) {
                 break;
             }
         }
@@ -5755,7 +5763,7 @@ void CL_SteamServersFrame(void) {
         int ping = 0;
         char info[MAX_INFO_STRING];
 
-        if (i >= cl_steamServersTaken || i >= MAX_GLOBAL_SERVERS) {
+        if (i >= cl_steamServersTaken || i >= MAX_GLOBAL_SERVERS || cl_steamServerSlot[i] < 0) {
             continue;
         }
         if (Steam_ServerListGet(i, &ip, &port, &ping, info, sizeof(info))) {
@@ -5942,7 +5950,7 @@ qboolean CL_UpdateVisiblePings_f(int source) {
                 return qfalse;
         }
         for (i = 0; i < max; i++) {
-            if (server[i].visible) {
+            if (server[i].visible && !(source == AS_GLOBAL && cls.mixedBrowser && !server[i].q3a)) {
                 if (server[i].ping == -1) {
                     int j;
 
@@ -5977,6 +5985,7 @@ qboolean CL_UpdateVisiblePings_f(int source) {
                         if (cls.numGlobalServerAddresses > 0) {
                             cls.numGlobalServerAddresses--;
                             CL_InitServerInfo(&server[i], &cls.globalServerAddresses[cls.numGlobalServerAddresses]);
+                            server[i].q3a = qtrue;
                             status = qtrue;
                         }
                     }

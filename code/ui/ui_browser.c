@@ -41,6 +41,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 typedef enum {
     BR_HIT_NONE,
     BR_HIT_TOGGLE,
+    BR_HIT_GAME,
+    BR_HIT_COPIES,
+    BR_HIT_ADDRESS,
+    BR_HIT_COPY_TRACK,
+    BR_HIT_COPY_THUMB,
     BR_HIT_REFRESH_ALL,
     BR_HIT_QUICK_REFRESH,
     BR_HIT_STOP_REFRESH,
@@ -77,9 +82,12 @@ typedef enum { BR_DROP_NONE, BR_DROP_TYPE, BR_DROP_PING, BR_DROP_TAGS } brDrop_t
 typedef enum { BR_MODAL_NONE, BR_MODAL_INFO, BR_MODAL_PASSWORD } brModal_t;
 
 #define BR_TYPE_CLUB 5
-#define BR_TYPE_Q3A 6
-static const char* const brTypes[] = {"Internet", "LAN", "Friends", "Favorites", "History", "Quake Club", "Quake III Arena"};
-static const int brTypeOrder[] = {BR_TYPE_CLUB, 0, BR_TYPE_Q3A, 1, 2, 3, 4};
+#define BR_LEGACY_Q3A 6
+#define BR_QL 1
+#define BR_Q3A 2
+#define BR_BOTH (BR_QL | BR_Q3A)
+static const char* const brTypes[] = {"Internet", "LAN", "Friends", "Favorites", "History", "Quake Club"};
+static const int brTypeOrder[] = {BR_TYPE_CLUB, 0, 1, 2, 3, 4};
 static const char* const brQ3AGametypes[] = {
     "Free For All", "Tournament", "Single Player", "Team Deathmatch", "Capture the Flag",
     "One Flag CTF", "Overload", "Harvester",
@@ -111,6 +119,9 @@ typedef struct {
     qboolean vac;
     qboolean verified;
     qboolean q3a;
+    char cleanName[64];
+    int mode;
+    int first, copies;
     int mins[3];
     float minsScale;
 } brServer_t;
@@ -119,17 +130,20 @@ typedef struct {
     float main, players, ping, width;
 } brCols_t;
 
-static brServer_t brServers[MAX_DISPLAY_SERVERS];
+static brServer_t brServers[MAX_GLOBAL_SERVERS];
 static int brNumServers;
-static int brOrder[MAX_DISPLAY_SERVERS];
+static int brOrder[MAX_GLOBAL_SERVERS];
 static int brNumOrder;
+static int brMembers[MAX_GLOBAL_SERVERS];
+static char brPicks[64][MAX_ADDRESSLENGTH];
+static int brNumPicks;
 static char brTagList[BR_MAX_TAGLIST][BR_TAG_LEN];
 static int brNumTagList;
 
 static struct {
     char tags[BR_MAX_FILTER_TAGS][BR_TAG_LEN];
     int numTags;
-    int type;
+    int type, games;
     qboolean empty, full, vac, password;
     int ping;
     int sort;
@@ -145,6 +159,7 @@ static struct {
     qboolean scrollDrag;
     float scrollGrab;
     int lastBuild;
+    int requestedGames;
     int shownRows;
 
     qboolean hasSelected;
@@ -161,6 +176,9 @@ static struct {
     char tagInput[BR_TAG_LEN];
     qboolean tagFocus;
 
+    int copyFirst, copyCount;
+    float copyX, copyY, copyOffset, copyGrab;
+    qboolean copyDrag;
     qboolean menuOpen;
     float menuX, menuY;
     brServer_t menuServer;
@@ -226,16 +244,36 @@ static const vec4_t brDialog = SM_RGB(30, 30, 30);
 #define BR_MAX_SHOTS 128
 
 static struct {
-    char path[80];
+    char path[MAX_QPATH + 32];
     qhandle_t shot;
 } brShots[BR_MAX_SHOTS];
 static int brNumShots;
 
-static qhandle_t BR_Shot(const char* size, const char* map) {
-    char path[80];
+static qhandle_t BR_GameIcon(int game) {
+    static qhandle_t icons[2];
+    int i = game == BR_QL ? 0 : 1;
+    if (!icons[i]) {
+        // The explicit shader and ui/ioql image path enable filtered UI mipmaps.
+        icons[i] = trap_R_RegisterShaderNoMip(i ? "ui/ioql/browser/q3a" : "ui/ioql/browser/ql");
+    }
+    return icons[i];
+}
+
+static qhandle_t BR_Shot(const char* size, const char* map, qboolean q3a) {
+    char path[MAX_QPATH + 32];
     int i;
 
-    Com_sprintf(path, sizeof(path), "webui/img/levelshots/%s/%s.jpg", size, map && map[0] ? map : "default");
+    if (q3a) {
+        if (!map || !map[0]) {
+            return trap_R_RegisterShaderNoMip("ui/browser/q3a_loadscreen.png");
+        }
+        if (strpbrk(map, "/\\:") || strstr(map, "..")) {
+            return BR_Shot(size, NULL, qtrue);
+        }
+        Com_sprintf(path, sizeof(path), "q3a/levelshots/%s", map);
+    } else {
+        Com_sprintf(path, sizeof(path), "webui/img/levelshots/%s/%s.jpg", size, map && map[0] ? map : "default");
+    }
     Q_strlwr(path);
     for (i = 0; i < brNumShots; i++) {
         if (!strcmp(brShots[i].path, path)) {
@@ -251,7 +289,7 @@ static qhandle_t BR_Shot(const char* size, const char* map) {
         brShots[i].shot = trap_R_RegisterShaderNoMip(path);
     }
     if (!brShots[i].shot && map && map[0]) {
-        return BR_Shot(size, NULL);
+        return BR_Shot(size, NULL, q3a);
     }
     return brShots[i].shot;
 }
@@ -301,6 +339,7 @@ static const char* BR_MapName(const char* map) {
 
 static void BR_DefaultFilters(void) {
     Com_Memset(&brf, 0, sizeof(brf));
+    brf.games = BR_BOTH;
     brf.vac = qtrue;
     brf.password = qtrue;
     brf.sort = BR_SORT_PING;
@@ -319,6 +358,8 @@ static void BR_SaveFilters(void) {
         }
         Q_strcat(tags, sizeof(tags), brf.tags[i]);
     }
+    Info_SetValueForKey(info, "games", va("%i", brf.games));
+    Info_SetValueForKey(info, "expanded", va("%i", br.showFilters));
     Info_SetValueForKey(info, "type", va("%i", brf.type));
     Info_SetValueForKey(info, "empty", va("%i", brf.empty));
     Info_SetValueForKey(info, "full", va("%i", brf.full));
@@ -342,7 +383,15 @@ static void BR_LoadFilters(void) {
     if (!info[0]) {
         return;
     }
-    brf.type = (int)Com_Clamp(0, BR_TYPE_Q3A, atoi(Info_ValueForKey(info, "type")));
+    brf.type = (int)Com_Clamp(0, BR_LEGACY_Q3A, atoi(Info_ValueForKey(info, "type")));
+    brf.games = atoi(Info_ValueForKey(info, "games")) & BR_BOTH;
+    if (!brf.games) {
+        brf.games = brf.type == BR_LEGACY_Q3A ? BR_Q3A : BR_BOTH;
+    }
+    if (brf.type == BR_LEGACY_Q3A) {
+        brf.type = 0;
+    }
+    br.showFilters = (qboolean)(atoi(Info_ValueForKey(info, "expanded")) != 0);
     brf.empty = (qboolean)(atoi(Info_ValueForKey(info, "empty")) != 0);
     brf.full = (qboolean)(atoi(Info_ValueForKey(info, "full")) != 0);
     brf.vac = (qboolean)(atoi(Info_ValueForKey(info, "vac")) != 0);
@@ -383,7 +432,10 @@ static void BR_RemoveFilterTag(int index) {
 static qboolean BR_Filtered(const brServer_t* s) {
     int i, j;
 
-    if (brf.type == BR_TYPE_CLUB && !s->verified) {
+    if (!(brf.games & (s->q3a ? BR_Q3A : BR_QL))) {
+        return qtrue;
+    }
+    if (!s->q3a && brf.type == BR_TYPE_CLUB && !s->verified) {
         return qtrue;
     }
     if (brf.empty && s->players == 0) {
@@ -502,6 +554,79 @@ static void BR_AddToTagList(const char* tag) {
     }
 }
 
+// Only Q3A addresses sharing the same name, map and numeric mode are interchangeable.
+static int BR_GroupCompare(const brServer_t* a, const brServer_t* b) {
+    int c = Q_stricmp(a->cleanName, b->cleanName);
+    if (!c) {
+        c = strcmp(a->map, b->map);
+    }
+    return c ? c : (a->mode > b->mode) - (a->mode < b->mode);
+}
+
+static int BR_MemberCompare(const void* a, const void* b) {
+    const brServer_t* x = &brServers[*(const int*)a];
+    const brServer_t* y = &brServers[*(const int*)b];
+    int c = BR_GroupCompare(x, y);
+    if (!c) {
+        c = x->ping - y->ping;
+    }
+    return c ? c : strcmp(x->address, y->address);
+}
+
+static void BR_RememberAddress(const char* address) {
+    int i;
+    for (i = 0; i < brNumPicks && strcmp(brPicks[i], address); i++) {
+    }
+    if (i == brNumPicks && brNumPicks < ARRAY_LEN(brPicks)) {
+        brNumPicks++;
+    }
+    if (i >= brNumPicks) {
+        i = brNumPicks - 1;
+    }
+    memmove(brPicks + 1, brPicks, i * sizeof(brPicks[0]));
+    Q_strncpyz(brPicks[0], address, sizeof(brPicks[0]));
+}
+
+static void BR_GroupServers(void) {
+    int i, j, count = 0;
+    brNumOrder = 0;
+    for (i = 0; i < brNumServers; i++) {
+        brServer_t* s = &brServers[i];
+        s->copies = 1;
+        s->minsScale = 0;
+        if (BR_Filtered(s)) {
+            continue;
+        }
+        if (s->q3a) {
+            brMembers[count++] = i;
+        } else {
+            brOrder[brNumOrder++] = i;
+        }
+    }
+    qsort(brMembers, count, sizeof(brMembers[0]), BR_MemberCompare);
+    for (i = 0; i < count; i = j) {
+        int head = brMembers[i], best = brNumPicks;
+        const brServer_t* first = &brServers[head];
+        for (j = i; j < count; j++) {
+            const brServer_t* member = &brServers[brMembers[j]];
+            int p;
+            if (BR_GroupCompare(first, member)) {
+                break;
+            }
+            for (p = 0; p < best; p++) {
+                if (!strcmp(member->address, brPicks[p])) {
+                    head = brMembers[j];
+                    best = p;
+                    break;
+                }
+            }
+        }
+        brServers[head].first = i;
+        brServers[head].copies = j - i;
+        brOrder[brNumOrder++] = head;
+    }
+}
+
 static void BR_Collect(void) {
     char info[MAX_STRING_CHARS];
     int count = trap_LAN_GetServerCount(AS_GLOBAL);
@@ -509,11 +634,11 @@ static void BR_Collect(void) {
 
     brNumServers = 0;
     brNumTagList = 0;
-    for (i = 0; i < count && brNumServers < MAX_DISPLAY_SERVERS; i++) {
+    for (i = 0; i < count && brNumServers < MAX_GLOBAL_SERVERS; i++) {
         brServer_t* s = &brServers[brNumServers];
 
         trap_LAN_GetServerInfo(AS_GLOBAL, i, info, sizeof(info));
-        s->q3a = brf.type == BR_TYPE_Q3A;
+        s->q3a = (qboolean)(atoi(Info_ValueForKey(info, "q3a")) != 0);
         if (!info[0] || (s->q3a && atoi(Info_ValueForKey(info, "ping")) <= 0)) {
             continue;
         }
@@ -526,6 +651,13 @@ static void BR_Collect(void) {
         if (s->q3a) {
             int mode = atoi(Info_ValueForKey(info, "gametype"));
 
+            s->mode = mode;
+            Q_strncpyz(s->cleanName, s->name, sizeof(s->cleanName));
+            Q_CleanStr(s->cleanName);
+            if (!s->cleanName[0]) {
+                Q_strncpyz(s->cleanName, s->address, sizeof(s->cleanName));
+            }
+            Q_CleanStr(s->map);
             Q_strncpyz(s->gametype, mode >= 0 && mode < ARRAY_LEN(brQ3AGametypes)
                                        ? brQ3AGametypes[mode] : "Custom", sizeof(s->gametype));
             s->players = atoi(Info_ValueForKey(info, "clients"));
@@ -548,18 +680,13 @@ static void BR_Collect(void) {
     qsort(brTagList, brNumTagList, sizeof(brTagList[0]), BR_TagCompare);
 
     for (i = 0; br.hasSelected && i < brNumServers; i++) {
-        if (!strcmp(brServers[i].address, br.selected.address)) {
+        if (brServers[i].q3a == br.selected.q3a && !strcmp(brServers[i].address, br.selected.address)) {
             br.selected = brServers[i];
             break;
         }
     }
 
-    brNumOrder = 0;
-    for (i = 0; i < brNumServers; i++) {
-        if (!BR_Filtered(&brServers[i])) {
-            brOrder[brNumOrder++] = i;
-        }
-    }
+    BR_GroupServers();
     qsort(brOrder, brNumOrder, sizeof(brOrder[0]), BR_SortCompare);
     if (brf.reverse) {
         for (i = 0; i < brNumOrder / 2; i++) {
@@ -572,7 +699,8 @@ static void BR_Collect(void) {
 }
 
 static void BR_SetSource(void) {
-    UI_Browser_SetSource(brf.type == BR_TYPE_Q3A ? GLOBAL_SOURCE_Q3A : brf.type == BR_TYPE_CLUB ? 0 : brf.type);
+    int source = brf.type == BR_TYPE_CLUB ? 0 : brf.type;
+    UI_Browser_SetSource(brf.games == BR_Q3A ? GLOBAL_SOURCE_Q3A : source, (brf.games & BR_Q3A) != 0);
 }
 
 static void BR_CancelQ3ADetails(void) {
@@ -591,12 +719,14 @@ static void BR_RequestNewList(void) {
     br.details = UI_DETAILS_NONE;
     br.lastBuild = uiInfo.uiDC.realTime;
     br.scroll = 0;
+    br.requestedGames = brf.games;
     BR_SetSource();
     UI_Home_ServerList(qtrue);
 }
 
 static qboolean BR_Refreshing(void) {
-    return brf.type == BR_TYPE_Q3A ? uiInfo.serverStatus.refreshActive : trap_LAN_SteamRefreshing();
+    return ((brf.games & BR_Q3A) && uiInfo.serverStatus.refreshActive) ||
+           ((brf.games & BR_QL) && trap_LAN_SteamRefreshing());
 }
 
 static void BR_Connect(const brServer_t* s) {
@@ -935,6 +1065,9 @@ static const int* BR_Mins(brServer_t* s) {
         w = BR_Px(BR_Width(13.3333f, va("%i", s->ping), qfalse));
         s->mins[2] = w > s->mins[2] ? w : s->mins[2];
     }
+    if (s->copies > 1) {
+        s->mins[2] += BR_Px(SM_Len(48));
+    }
     s->minsScale = smScale;
     return s->mins;
 }
@@ -1152,7 +1285,7 @@ static void BR_DrawFilters(float left, float y, float width, const smRect_t* cli
 
     SM_Fill(left, y, width, BR_FILTERS_H, brSection, clip);
 
-    if (brf.type != BR_TYPE_Q3A) {
+    if (brf.games & BR_QL) {
         BR_Check(left + 10, y + 12, "VAC Enabled", brf.vac, BR_CHECK_VAC, clip);
     }
     BR_Check(left + 10, y + 36, "Hide Passworded Servers", brf.password, BR_CHECK_PASSWORD, clip);
@@ -1248,7 +1381,7 @@ static float BR_RowHeight(void) {
 static void BR_DrawRow(const brServer_t* s, int row, float x, float y, const brCols_t* cols, const smRect_t* clip) {
     qboolean over = SM_Over(BR_HIT_ROW, row) || SM_Over(BR_HIT_PLAY, row) ||
                     (smHasUnder && smUnder.type == BR_HIT_TAG && smUnder.index / BR_MAX_TAGS == row);
-    qboolean selected = (qboolean)(br.hasSelected && !strcmp(br.selected.address, s->address));
+    qboolean selected = (qboolean)(br.hasSelected && br.selected.q3a == s->q3a && !strcmp(br.selected.address, s->address));
     float rowH = BR_RowHeight();
     float w = cols->width;
     float mainW = cols->main;
@@ -1279,7 +1412,7 @@ static void BR_DrawRow(const brServer_t* s, int row, float x, float y, const brC
         if (clip) {
             SM_Clip(&shot, clip);
         }
-        SM_Pic(x + pad, y + pad, shotW, shotW * 270.0f / 480.0f, BR_Shot("sm", s->map), &shot);
+        SM_Pic(x + pad, y + pad, shotW, shotW * 270.0f / 480.0f, BR_Shot("sm", s->map, s->q3a), &shot);
         if (over) {
             float iconBase = SM_IconBaseline(28.0f, y + pad + SM_Len(6.0f), SM_LineHeight(28.0f, 1.0f));
 
@@ -1295,6 +1428,11 @@ static void BR_DrawRow(const brServer_t* s, int row, float x, float y, const brC
     {
         float baseline = SM_Baseline(FONT_SANS, 14.6667f, y, titleLine);
 
+        if (s->q3a) {
+            float side = SM_Len(18);
+            SM_Pic(tx, y + BR_Middle(titleLine, side), side, side, BR_GameIcon(BR_Q3A), clip);
+            tx += side + SM_Len(5);
+        }
         if (s->password) {
             if (SM_TextInside(baseline, 14.6667f, clip)) {
                 SM_Icon(tx, baseline, 14.6667f, brYellow, SM_FA_LOCK);
@@ -1387,6 +1525,18 @@ static void BR_DrawRow(const brServer_t* s, int row, float x, float y, const brC
         float valueW, top, baseline;
         qboolean wrap;
 
+        if (s->copies > 1) {
+            float bw = SM_Len(44), bh = SM_Len(28), by = y + BR_Middle(rowH, bh);
+            qboolean hover = SM_Over(BR_HIT_COPIES, row);
+            SM_Fill(px, by, bw, bh, hover ? brSelectHover : brSelect, clip);
+            BR_TextIn(px + SM_Len(5), by, bh, 12, brSelectText, va("%d", s->copies), qtrue, clip);
+            if (SM_TextInside(SM_IconBaseline(12, by, bh), 12, clip)) {
+                SM_Icon(px + bw - SM_Len(13), SM_IconBaseline(12, by, bh), 12, brSelectText, SM_FA_CARET_DOWN);
+            }
+            SM_Hit(px, by, bw, bh, BR_HIT_COPIES, row, clip);
+            px += SM_Len(48);
+            pingW -= SM_Len(48);
+        }
         Com_sprintf(text, sizeof(text), "%i", s->ping);
         valueW = BR_Width(13.3333f, text, qfalse);
         wrap = (qboolean)(BR_Px(icon + BR_Width(13.3333f, " ", qfalse) + valueW) > BR_Px(pingW));
@@ -1404,6 +1554,23 @@ static void BR_DrawRow(const brServer_t* s, int row, float x, float y, const brC
             BR_TextIn(px + icon, top, cellLine, 13.3333f, brPingText, text, qfalse, clip);
         }
     }
+}
+
+static void BR_GameToggle(int game, float x, float y, const smRect_t* clip) {
+    static const vec4_t dim = {0.5f, 0.5f, 0.5f, 0.55f};
+    float box = SM_Len(40), side = SM_Len(32);
+    qboolean over = SM_Over(BR_HIT_GAME, game);
+
+    y += BR_Middle(BR_SECTION_H, box);
+    if (over) {
+        SM_Fill(x, y, box, box, brRowHover, clip);
+    }
+    SM_PicColor(x + (box - side) / 2, y + (box - side) / 2, side, side, BR_GameIcon(game),
+                (brf.games & game) || over ? brWhite : dim, clip);
+    if (brf.games & game) {
+        SM_Fill(x + SM_Len(4), y + box - SM_Len(2), side, SM_LenBorder(2), brYellow, clip);
+    }
+    SM_Hit(x, y, box, box, BR_HIT_GAME, game, clip);
 }
 
 static void BR_DrawList(float left, float top, float width, float height) {
@@ -1441,6 +1608,8 @@ static void BR_DrawList(float left, float top, float width, float height) {
                     over ? brLinkHover : brLink, " Change Filters", -1, qfalse);
         }
         SM_Hit(left + pad, sectionY + pad, tw + 2 * SM_Len(5.0f), line, BR_HIT_TOGGLE, 0, &clip);
+        BR_GameToggle(BR_QL, lx + tw + SM_Len(12), sectionY, &clip);
+        BR_GameToggle(BR_Q3A, lx + tw + SM_Len(56), sectionY, &clip);
     }
     {
         float quickW = BR_ButtonWidth("Quick Refresh");
@@ -1464,7 +1633,8 @@ static void BR_DrawList(float left, float top, float width, float height) {
     filtersY = sourceY + BR_SELECT_H + 20;
     SM_Fill(left, sourceY, inner, filtersY - sourceY, brSection, &clip);
     BR_TextIn(left + 10, sourceY + 10, BR_SELECT_H, 15, smText, "Source", qfalse, &clip);
-    BR_SelectBox(sourceX, sourceY + 10, 185, brTypes[brf.type], qfalse, BR_DROP_TYPE, &clip);
+    BR_SelectBox(sourceX, sourceY + 10, 185, brTypes[brf.games == BR_Q3A ? 0 : brf.type],
+                 brf.games == BR_Q3A, BR_DROP_TYPE, &clip);
 
     tableY = filtersY;
     if (br.showFilters) {
@@ -1826,7 +1996,7 @@ static void BR_DrawDetails(float x, float top, float w, float height) {
         int starts1[SM_MAX_LINES], lens1[SM_MAX_LINES], starts4[SM_MAX_LINES], lens4[SM_MAX_LINES];
         int n1, n4, rows, i;
         smRect_t box = SM_R(x, y, w, mapH);
-        qhandle_t shot = BR_Shot("sm", s->map);
+        qhandle_t shot = BR_Shot("sm", s->map, s->q3a);
 
         SM_Fill(x, y, w, mapH, brHead, NULL);
         if (shot) {
@@ -2018,7 +2188,7 @@ static void BR_DrawGameInfo(void) {
         smRect_t box = SM_R(0, top, smVW, 600);
         float shotH = smVW * 1080.0f / 1920.0f;
 
-        SM_Pic(0, top + 300 - shotH * 0.5f, smVW, shotH, BR_Shot("lg", s->map), &box);
+        SM_Pic(0, top + 300 - shotH * 0.5f, smVW, shotH, BR_Shot("lg", s->map, s->q3a), &box);
     }
     SM_Fill(left, top, width, 600, brBlack80, NULL);
 
@@ -2206,6 +2376,8 @@ void UI_Browser_Open(void) {
     br.dropdown = BR_DROP_NONE;
     br.tagFocus = qfalse;
     br.menuOpen = qfalse;
+    br.copyCount = 0;
+    br.copyDrag = qfalse;
     br.modal = BR_MODAL_NONE;
     br.lastBuild = 0;
     if (brPendingInfo[0]) {
@@ -2227,17 +2399,69 @@ void UI_Browser_Open(void) {
     trap_Cvar_Set("ui_netSource", "2");
     trap_Cvar_Update(&ui_netSource);
     BR_SetSource();
-    if (trap_LAN_GetServerCount(AS_GLOBAL) <= 0) {
+    if (!brNumServers || trap_LAN_GetServerCount(AS_GLOBAL) <= 0) {
         BR_RequestNewList();
     } else {
         UI_Home_ServerList(qfalse);
     }
 }
 
+#define BR_VISIBLE_COPIES 10
+
+static float BR_CopyThumbHeight(float height) {
+    return MAX(SM_Len(24), height * BR_VISIBLE_COPIES / br.copyCount);
+}
+
+static void BR_DrawCopies(void) {
+    int i, rows = MIN(br.copyCount, BR_VISIBLE_COPIES);
+    int last = br.copyCount - rows;
+    float w = SM_Len(320), line = SM_Len(30), height = rows * line;
+    float x = Com_Clamp(0, smVW - w, br.copyX - w);
+    float y = Com_Clamp(0, smBottom - height, br.copyY);
+    float rowW = w - (last ? SM_Len(16) : 0);
+
+    SM_Fill(0, 0, smVW, smBottom, brOverlay20, NULL);
+    SM_Hit(0, 0, smVW, smBottom, BR_HIT_OVERLAY, 0, NULL);
+    if (last) {
+        float thumbH = BR_CopyThumbHeight(height);
+        float travel = height - thumbH;
+        float thumbY;
+        if (br.copyDrag) {
+            br.copyOffset = Com_Clamp(0, last, (smMY - y - br.copyGrab) * last / travel);
+            if (!trap_Key_IsDown(K_MOUSE1)) {
+                br.copyDrag = qfalse;
+                br.copyOffset = floorf(br.copyOffset + 0.5f);
+            }
+        }
+        thumbY = y + travel * br.copyOffset / last;
+        SM_Fill(x + rowW, y, w - rowW, height, brHead, NULL);
+        SM_Hit(x + rowW, y, w - rowW, height, BR_HIT_COPY_TRACK, 0, NULL);
+        SM_Fill(x + rowW + SM_Len(2), thumbY, w - rowW - 2 * SM_Len(2), thumbH,
+                br.copyDrag || SM_Over(BR_HIT_COPY_THUMB, 0) ? brThumbHover : brPlaceholder, NULL);
+        SM_Hit(x + rowW, thumbY, w - rowW, thumbH, BR_HIT_COPY_THUMB, 0, NULL);
+    }
+    for (i = 0; i < rows; i++) {
+        int index = brMembers[br.copyFirst + (int)(br.copyOffset + 0.5f) + i];
+        const brServer_t* s = &brServers[index];
+        float top = y + i * line;
+        qboolean hover = !br.copyDrag && SM_Over(BR_HIT_ADDRESS, index);
+        SM_Fill(x, top, rowW, line, hover ? brSelectHover : s->copies > 1 ? brRowSelected : brSection, NULL);
+        if (s->copies > 1) {
+            SM_Icon(x + SM_Len(6), SM_IconBaseline(13, top, line), 13, brYellow, SM_FA_CHECK);
+        }
+        BR_TextIn(x + SM_Len(26), top, line, 14, s->copies > 1 ? brYellow : brPingText,
+                  va("%d ms", s->ping), qtrue, NULL);
+        BR_TextFit(x + SM_Len(100), SM_Baseline(FONT_SANS, 14, top, line), 14, hover ? brHeadText : brRowText,
+                   s->address, rowW - SM_Len(110), qfalse, FONT_SANS);
+        SM_Hit(x, top, rowW, line, BR_HIT_ADDRESS, index, NULL);
+    }
+}
+
 void UI_Browser_Paint(void) {
     SM_BeginFrame();
 
-    if (uiInfo.uiDC.realTime - br.lastBuild > 250) {
+    // Keep member indices stable while the address menu is open.
+    if (!br.copyCount && uiInfo.uiDC.realTime - br.lastBuild > 250) {
         br.lastBuild = uiInfo.uiDC.realTime;
         UI_Home_ServerList(qfalse);
         BR_Collect();
@@ -2262,6 +2486,13 @@ void UI_Browser_Paint(void) {
 
     BR_DrawPage();
     UI_Home_Banner();
+    if (br.copyCount) {
+        BR_DrawCopies();
+    } else if (smHasUnder && smUnder.type == BR_HIT_GAME) {
+        const char* title = smUnder.index == BR_QL ? "Quake Live" : "Quake III Arena";
+        SM_Fill(smMX, smMY + 16, BR_Width(14, title, qfalse) + 16, 26, brBlack, NULL);
+        BR_TextIn(smMX + 8, smMY + 16, 26, 14, brWhite, title, qfalse, NULL);
+    }
     if (br.menuOpen) {
         BR_DrawMenu();
     }
@@ -2470,6 +2701,31 @@ qboolean UI_Browser_HandleKey(int key) {
         return qtrue;
     }
 
+    if (br.copyCount) {
+        if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
+            if (!br.copyDrag) {
+                br.copyOffset = Com_Clamp(0, MAX(0, br.copyCount - BR_VISIBLE_COPIES),
+                                          br.copyOffset + (key == K_MWHEELUP ? -1 : 1));
+            }
+        } else if (key == K_MOUSE1 || key == K_MOUSE2 || key == K_ESCAPE) {
+            hit = SM_HitAt(smMX, smMY);
+            if (key == K_MOUSE1 && hit && (hit->type == BR_HIT_COPY_THUMB || hit->type == BR_HIT_COPY_TRACK)) {
+                br.copyGrab = hit->type == BR_HIT_COPY_THUMB ? smMY - hit->r.y : BR_CopyThumbHeight(hit->r.h) * 0.5f;
+                br.copyDrag = qtrue;
+                return qtrue;
+            }
+            br.copyDrag = qfalse;
+            br.copyCount = 0;
+            if (key == K_MOUSE1 && hit && hit->type == BR_HIT_ADDRESS) {
+                const brServer_t* s = &brServers[hit->index];
+                BR_RememberAddress(s->address);
+                BR_ShowDetails(s);
+                BR_Collect();
+            }
+        }
+        return qtrue;
+    }
+
     if (br.tagFocus && BR_TagKey(key)) {
         return qtrue;
     }
@@ -2561,23 +2817,55 @@ qboolean UI_Browser_HandleKey(int key) {
     }
 
     switch (hit->type) {
+        case BR_HIT_GAME:
+            if (brf.games != hit->index) {
+                brf.games ^= hit->index;
+                BR_SaveFilters();
+                if (brf.games & ~br.requestedGames) {
+                    BR_RequestNewList();
+                } else {
+                    if (br.hasSelected && !(brf.games & (br.selected.q3a ? BR_Q3A : BR_QL))) {
+                        BR_CancelQ3ADetails();
+                        br.hasSelected = qfalse;
+                        br.details = UI_DETAILS_NONE;
+                    }
+                    br.scroll = 0;
+                    BR_Collect();
+                }
+            }
+            break;
+        case BR_HIT_COPIES: {
+            const brServer_t* s = BR_RowServer(hit->index);
+            if (s && s->copies > 1) {
+                br.copyFirst = s->first;
+                br.copyCount = s->copies;
+                br.copyOffset = 0;
+                br.copyDrag = qfalse;
+                br.copyX = smMX;
+                br.copyY = smMY;
+            }
+            break;
+        }
         case BR_HIT_TOGGLE:
             br.showFilters = (qboolean)!br.showFilters;
+            BR_SaveFilters();
             break;
         case BR_HIT_REFRESH_ALL:
             BR_RequestNewList();
             break;
         case BR_HIT_QUICK_REFRESH:
-            if (brf.type == BR_TYPE_Q3A) {
+            if (brf.games & BR_Q3A) {
                 UI_Browser_Reping();
-            } else {
+            }
+            if (brf.games & BR_QL) {
                 trap_LAN_SteamRefresh();
             }
             break;
         case BR_HIT_STOP_REFRESH:
-            if (brf.type == BR_TYPE_Q3A) {
+            if (br.requestedGames & BR_Q3A) {
                 UI_Browser_StopQ3ARefresh();
-            } else {
+            }
+            if (br.requestedGames & BR_QL) {
                 trap_LAN_SteamStopRefresh();
             }
             break;

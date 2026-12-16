@@ -62,7 +62,9 @@ static void LAN_ResetPings(int source) {
     }
     if (servers) {
         for (i = 0; i < count; i++) {
-            servers[i].ping = -1;
+            if (source != AS_GLOBAL || !cls.mixedBrowser || servers[i].q3a) {
+                servers[i].ping = -1;
+            }
         }
     }
 }
@@ -224,6 +226,9 @@ static void LAN_GetServerInfo(int source, int n, char* buf, int buflen) {
     }
     if (server && buf) {
         buf[0] = '\0';
+        if (server->q3a) {
+            LAN_AddInfo(info, sizeof(info), "q3a", "1");
+        }
         LAN_AddInfo(info, sizeof(info), "hostname", server->hostName);
         LAN_AddInfo(info, sizeof(info), "mapname", server->mapName);
         LAN_AddInfo(info, sizeof(info), "clients", va("%i", server->clients));
@@ -1090,6 +1095,8 @@ void CL_ShutdownUI(void) {
 void CL_InitUI(void) {
     int v;
 
+    // Keep filters across UI VM reloads when switching between QL and Q3A.
+    Cvar_Get("ui_browserFilters", "", CVAR_ARCHIVE | CVAR_NORESTART);
     uivm = VM_Create("ui", CL_UISystemCalls);
     if (!uivm) {
         Com_Error(ERR_FATAL, "VM_Create on UI failed");

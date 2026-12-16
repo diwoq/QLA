@@ -239,6 +239,7 @@ typedef struct {
     int g_humanplayers;
     int g_needpass;
     int vac;
+    qboolean q3a;
     char description[64];
     char tags[128];
 } serverInfo_t;
@@ -261,6 +262,7 @@ typedef struct {
 
     int numglobalservers;
     qboolean q3aBrowser;
+    qboolean mixedBrowser;
     serverInfo_t globalServers[MAX_GLOBAL_SERVERS];
     int numGlobalServerAddresses;
     netadr_t globalServerAddresses[MAX_GLOBAL_SERVERS];
