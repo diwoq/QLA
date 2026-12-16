@@ -2893,7 +2893,7 @@ void CG_SetScoreSelection(void* p) {
     int i;
 
 #ifdef CGAME_Q3A
-    if (cgs.gametype == GT_CA && cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR) {
+    if ((cgs.gametype == GT_CA || cgs.q3aFreeze) && cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR) {
         cg.selectedScore = -1;
         for (i = 0; i < cg.numScores; ++i) {
             if (cg.scores[i].client == cg.clientNum) {
@@ -3315,14 +3315,8 @@ qboolean CG_Q3ARoundIcon(const score_t* score, int team, qhandle_t* icon) {
     }
 
     if (cgs.q3aFreeze) {
-        int alive = CG_Q3AFreezePlayerAlive(score->client);
-        if (alive < 0) {
-            return qfalse;
-        }
-        if (!alive) {
-            *icon = cgs.media.frozenShader;
-            return qtrue;
-        }
+        *icon = CG_Q3AFreezePlayerAlive(score->client) == 0 ? cgs.media.frozenShader : 0;
+        return qtrue;
     } else if (cgs.gametype != GT_CA) {
         return qfalse;
     } else if (!score->alive) {

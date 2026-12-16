@@ -700,6 +700,11 @@ static void CG_ResolveModelForClient(clientInfo_t* ci, int clientNum) {
         if (cg.predictedPlayerState.pm_flags & PMF_FOLLOW) {
             viewerClient = cg.predictedPlayerState.clientNum;
             viewerTeam = cgs.clientinfo[viewerClient].team;
+#ifdef CGAME_Q3A
+            if (cgs.q3aFreeze) {
+                viewerTeam = CG_HudTeam(&cg.predictedPlayerState);
+            }
+#endif
         }
 
         if (!cgs.playermodelOverride[0]) {
@@ -798,7 +803,7 @@ static void CG_Q3AParseTeam(clientInfo_t* ci, const char* configstring) {
     int status, side;
 
     ci->q3aSessionTeam = ci->team;
-    if (cgs.gametype != GT_CA) {
+    if (cgs.gametype != GT_CA && !cgs.q3aFreeze) {
         return;
     }
     ci->team = BG_Q3ACATeam(ci->q3aSessionTeam, configstring);
@@ -1832,7 +1837,7 @@ static void CG_PlayerSprites(centity_t* cent) {
     {
         int owner = CG_Q3AFrozenBodyOwner(&cent->currentState);
         if (owner >= 0) {
-            int localTeam = cg.snap->ps.persistant[PERS_TEAM];
+            int localTeam = CG_MarkerTeam(&cg.snap->ps);
             if (cgs.clientinfo[owner].infoValid && cgs.clientinfo[owner].team == localTeam &&
                 (localTeam == TEAM_RED || localTeam == TEAM_BLUE) &&
                 (cg_drawSpriteSelf.integer || owner != cg.clientNum)) {
@@ -1843,7 +1848,7 @@ static void CG_PlayerSprites(centity_t* cent) {
     }
 #endif
     if (cgs.gametype >= GT_TEAM) {
-        sameTeam = cg.snap->ps.persistant[PERS_TEAM] == team;
+        sameTeam = CG_MarkerTeam(&cg.snap->ps) == team;
     }
     if (!cg_drawSpriteSelf.integer && cent->currentState.clientNum == cg.clientNum) {
         return;

@@ -1057,9 +1057,9 @@ qboolean CG_YourTeamHasFlag(void) {
 
 // Own/enemy counters stay relative to the participant even while following.
 // A neutral spectator sees the side of the viewed player.
-static int CG_HudTeam(const playerState_t* ps) {
+int CG_HudTeam(const playerState_t* ps) {
 #ifdef CGAME_Q3A
-    if (cgs.gametype == GT_CA) {
+    if (cgs.gametype == GT_CA || cgs.q3aFreeze) {
         const clientInfo_t* local = &cgs.clientinfo[cg.clientNum];
         if (local->infoValid && (local->team == TEAM_RED || local->team == TEAM_BLUE)) {
             return local->team;

@@ -2573,7 +2573,7 @@ static void CG_ScanForCrosshairEntity(void) {
 	if (clientNum >= MAX_CLIENTS) {
 #ifdef CGAME_Q3A
 		const centity_t* body;
-		int team = cg.snap->ps.persistant[PERS_TEAM];
+		int team = CG_MarkerTeam(&cg.snap->ps);
 
 		if (trace.entityNum >= ENTITYNUM_MAX_NORMAL || (team != TEAM_RED && team != TEAM_BLUE)) {
 			return;
@@ -2809,7 +2809,7 @@ static void CG_DrawTeammateNames(void) {
 
 	scale = cgs.screenYScale;
 	fontSize = CG_FontPixelSize(CG_EngineFont(1), 0.12f);
-	localTeam = cg.snap->ps.persistant[PERS_TEAM];
+	localTeam = CG_MarkerTeam(&cg.snap->ps);
 
 	entityCount = cgs.maxclients;
 #ifdef CGAME_Q3A

@@ -2074,6 +2074,15 @@ void CG_DrawTextWithCursor_DC(float x, float y, float scale, vec4_t color, const
 void CG_SelectPrevPlayer(void);
 void CG_SelectNextPlayer(void);
 float CG_GetValue(int ownerDraw);
+int CG_HudTeam(const playerState_t* ps);
+static ID_INLINE int CG_MarkerTeam(const playerState_t* ps) {
+#ifdef CGAME_Q3A
+    if (cgs.q3aFreeze) {
+        return CG_HudTeam(ps);
+    }
+#endif
+    return ps->persistant[PERS_TEAM];
+}
 qboolean CG_OwnerDrawVisible(int flags, int flags2);
 void CG_RunMenuScript(char** args);
 void CG_ShowResponseHead(void);
