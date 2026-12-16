@@ -3168,7 +3168,7 @@ static qboolean FS_Q3ADownloadableName(const char* name) {
 	}
 	for (p = base; *p; p++) {
 		if (!(*p >= 'a' && *p <= 'z') && !(*p >= 'A' && *p <= 'Z') &&
-		    !(*p >= '0' && *p <= '9') && *p != '_' && *p != '-' && *p != '.') {
+		    !(*p >= '0' && *p <= '9') && *p != '_' && *p != '-' && *p != '.' && *p != '+') {
 			return qfalse;
 		}
 	}
