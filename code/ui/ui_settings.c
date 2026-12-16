@@ -934,15 +934,15 @@ static void ST_DrawBool(int i, float x, float y, const smRect_t* clip) {
     qboolean on = atoi(st.values[i]) != 0;
     float pad = SM_Len(8.0f), h = SM_Len(36.0f);
     float base = y + SM_Len(9.0f) + SM_Ascent(FONT_SANS, 15);
-    float tw = SM_AdvanceBold(FONT_SANS, 15, on ? "On" : "Off", -1, on);
+    float width = SM_Len(64.0f);
 
     if (SM_Over(ST_HIT_BOOL, i)) {
-        SM_Fill(x, y, pad + SM_Len(13.0f), h, strHover, clip);
+        SM_Fill(x, y, width, h, strHover, clip);
     }
     if (SM_TextInside(base, 15, clip)) {
         SM_Text(x + pad, base, FONT_SANS, 15, on ? strOn : strOff, on ? "On" : "Off", -1, on);
     }
-    SM_Hit(x, y, pad + tw, h, ST_HIT_BOOL, i, clip);
+    SM_Hit(x, y, width, h, ST_HIT_BOOL, i, clip);
 }
 
 static void ST_DrawCode(int i, float x, float y, const smRect_t* clip) {
