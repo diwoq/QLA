@@ -1077,12 +1077,15 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
                     }
                 }
 
+#ifndef CGAME_Q3A
+                /* QL-only feed. Q3A servers do not announce these pickups. */
                 if (es->number != cg.snap->ps.clientNum && CG_Watching() &&
                     (item->giType == IT_POWERUP || item->giType == IT_PERSISTANT_POWERUP ||
                      (item->giType == IT_ARMOR && item->giTag >= 1 && item->giTag <= 3) ||
                      (item->giType == IT_HEALTH && item->quantity >= 100))) {
                     CG_AddGameEvent(es->number, cg_items[index].icon, "+");
                 }
+#endif
 
                 if (es->number == cg.snap->ps.clientNum) {
                     CG_ItemPickup(index);
