@@ -356,8 +356,6 @@ jobs:
           test -s "qla-${version}-windows-$arch.zip"
         done
         sha256sum qla-${version}-* > SHA256SUMS.txt
-        flags=()
-        if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
         if gh release view "$GITHUB_REF_NAME" --json isDraft,assets > "$RUNNER_TEMP/qla-release.json"; then
           if [[ $(jq -r .isDraft "$RUNNER_TEMP/qla-release.json") == true ]]; then
             gh release upload "$GITHUB_REF_NAME" --clobber qla-${version}-* SHA256SUMS.txt
@@ -377,7 +375,7 @@ jobs:
           fi
         else
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
-            --title "QLA $version" "${flags[@]}" qla-${version}-* SHA256SUMS.txt
+            --title "QLA $version" qla-${version}-* SHA256SUMS.txt
         fi
 
   publish:
@@ -421,21 +419,17 @@ jobs:
           "QLA ${version}" \
           "" \
           "- Windows x64: ${win}" \
-          "- Linux x86_64: ${lin}" \
-          "" \
-          "Older QLA releases stay on this page." \
-          "Предыдущие версии QLA остаются в этом списке.")
-        flags=()
-        if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
+          "- Linux x86_64: ${lin}")
         cd release
         if ! gh release view "$tag" --json isDraft,assets > "$RUNNER_TEMP/qla-release.json"; then
           sha256sum "$win" "$lin" > SHA256SUMS.txt
-          gh release create "$tag" --target "$GITHUB_SHA" --title "QLA $version" \
-            --notes "$notes" "${flags[@]}" "$win" "$lin" SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "QLA $version" \
+            --notes "$notes" "$win" "$lin" SHA256SUMS.txt
           echo "Published $tag"
           exit 0
         fi
         echo "Release $tag already exists. Keeping stored archives."
+        gh release edit "$tag" --latest --prerelease=false --title "QLA $version" --notes "$notes"
         missing=()
         for asset in "$win" "$lin"; do
           if jq -e --arg name "$asset" '.assets[] | select(.name == $name)' "$RUNNER_TEMP/qla-release.json" >/dev/null; then
