@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "cg_local.h"
+#include "../../ui/menudef.h"
 
 float CG_CpmaEaseOut(float x) {
     float u = 1.0f - x;
@@ -64,9 +65,27 @@ float CG_CpmaSlide(int start, int time) {
 }
 
 int cg_currentWidescreen = 0;
+static int cg_menuPaintDepth;
 
 void CG_SetWidescreen(int mode) {
     cg_currentWidescreen = mode;
+}
+
+void CG_PushMenuPaint(void) {
+    cg_menuPaintDepth++;
+}
+
+void CG_PopMenuPaint(void) {
+    if (cg_menuPaintDepth > 0) {
+        cg_menuPaintDepth--;
+    }
+}
+
+int CG_LayoutWidescreen(void) {
+    if (cg_currentWidescreen == WIDESCREEN_STRETCH && cg_menuPaintDepth > 0 && CG_MenuHoldsKeys()) {
+        return WIDESCREEN_CENTER;
+    }
+    return cg_currentWidescreen;
 }
 
 qboolean CG_MenuHoldsKeys(void) {
@@ -82,34 +101,30 @@ qboolean CG_MenuHoldsKeys(void) {
 }
 
 void CG_AdjustFrom640(float* x, float* y, float* w, float* h) {
-    int useWidescreen;
+    int ws;
     float xscale43;
 
     if (cgs.widescreenBias <= 0.0f) {
         goto stretch;
     }
 
-    useWidescreen = cg_currentWidescreen;
-    if (useWidescreen == 0) {
-        if (!CG_MenuHoldsKeys()) {
-            goto stretch;
-        }
+    ws = CG_LayoutWidescreen();
+    if (ws == WIDESCREEN_STRETCH) {
+        goto stretch;
     }
 
     xscale43 = (4.0f * cgs.glconfig.vidHeight / 3.0f) / 640.0f;
 
     if (x) {
         *x *= xscale43;
+        if (ws == WIDESCREEN_CENTER) {
+            *x += cgs.widescreenBias;
+        } else if (ws == WIDESCREEN_RIGHT) {
+            *x += cgs.widescreenBias * 2.0f;
+        }
     }
     if (y) {
         *y *= cgs.screenYScale;
-        if (x) {
-            if (useWidescreen == 2 || CG_MenuHoldsKeys()) {
-                *x += cgs.widescreenBias;
-            } else if (useWidescreen == 3) {
-                *x += cgs.widescreenBias * 2.0f;
-            }
-        }
     }
     if (w) *w *= xscale43;
     if (h) *h *= cgs.screenYScale;

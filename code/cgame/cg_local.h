@@ -2000,6 +2000,9 @@ void CG_ParseAccuracy(void);
 
 void CG_AdjustFrom640(float* x, float* y, float* w, float* h);
 void CG_SetWidescreen(int mode);
+void CG_PushMenuPaint(void);
+void CG_PopMenuPaint(void);
+int CG_LayoutWidescreen(void);
 void CG_FillRect(float x, float y, float width, float height, const float* color);
 void CG_DrawPic(float x, float y, float width, float height, qhandle_t hShader);
 void CG_DrawString(float x, float y, const char* string, float charWidth, float charHeight, const float* modulate);

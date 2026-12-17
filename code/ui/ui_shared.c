@@ -4382,6 +4382,10 @@ void Menu_Paint(menuDef_t* menu, qboolean forcePaint) {
         menu->window.flags |= WINDOW_FORCED;
     }
 
+    if (DC->pushMenuPaint) {
+        DC->pushMenuPaint();
+    }
+
     currentWidescreen = menu->widescreen;
     if (DC->setWidescreen) {
         DC->setWidescreen(currentWidescreen);
@@ -4414,6 +4418,10 @@ void Menu_Paint(menuDef_t* menu, qboolean forcePaint) {
         color[0] = color[2] = color[3] = 1;
         color[1] = 0;
         DC->drawRect(menu->window.rect.x, menu->window.rect.y, menu->window.rect.w, menu->window.rect.h, 1, color);
+    }
+
+    if (DC->popMenuPaint) {
+        DC->popMenuPaint();
     }
 }
 

@@ -380,6 +380,8 @@ typedef struct {
     void (*drawCinematic)(int handle, float x, float y, float w, float h);
     void (*runCinematicFrame)(int handle);
     void (*setWidescreen)(int mode);
+    void (*pushMenuPaint)(void);
+    void (*popMenuPaint)(void);
 
     float yscale;
     float xscale;

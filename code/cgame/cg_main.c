@@ -3638,6 +3638,8 @@ void CG_LoadHudMenu(void) {
     cgDC.drawCinematic = &CG_DrawCinematic;
     cgDC.runCinematicFrame = &CG_RunCinematicFrame;
     cgDC.setWidescreen = &CG_SetWidescreen;
+    cgDC.pushMenuPaint = &CG_PushMenuPaint;
+    cgDC.popMenuPaint = &CG_PopMenuPaint;
 
     Init_Display(&cgDC);
 

@@ -172,8 +172,7 @@ static float CG_FontPixelSize(int efont, float scale) {
 }
 
 static float CG_TextXScale(void) {
-	int ws = cg_currentWidescreen;
-	if (cgs.widescreenBias > 0.0f && (ws != 0 || CG_MenuHoldsKeys()))
+	if (cgs.widescreenBias > 0.0f && CG_LayoutWidescreen() != WIDESCREEN_STRETCH)
 		return (cgs.glconfig.vidHeight * 4.0f / 3.0f) / 640.0f;
 	return cgs.screenXScale;
 }
@@ -181,11 +180,11 @@ static float CG_TextXScale(void) {
 static void CG_TextToScreen(float* x, float* y) {
 	float xscale = CG_TextXScale();
 	float xbias = 0.0f;
-	int ws = cg_currentWidescreen;
-	if (cgs.widescreenBias > 0.0f && (ws != 0 || CG_MenuHoldsKeys())) {
-		if (ws == 2 || CG_MenuHoldsKeys())
+	int ws = CG_LayoutWidescreen();
+	if (cgs.widescreenBias > 0.0f && ws != WIDESCREEN_STRETCH) {
+		if (ws == WIDESCREEN_CENTER)
 			xbias = cgs.widescreenBias;
-		else if (ws == 3)
+		else if (ws == WIDESCREEN_RIGHT)
 			xbias = cgs.widescreenBias * 2.0f;
 	}
 	if (x)
