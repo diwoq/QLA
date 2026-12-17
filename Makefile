@@ -155,7 +155,7 @@ USE_MUMBLE=1
 endif
 
 ifndef USE_VOIP
-USE_VOIP=0
+USE_VOIP=1
 endif
 
 ifndef USE_INTERNAL_LIBS
@@ -1364,6 +1364,7 @@ Q3OBJ = \
   $(B)/client/snd_hrtf.o \
   \
   $(B)/client/snd_main.o \
+  $(B)/client/snd_capture.o \
   $(B)/client/snd_codec.o \
   $(B)/client/snd_codec_wav.o \
   $(B)/client/snd_codec_ogg.o \

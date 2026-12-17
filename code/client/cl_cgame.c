@@ -281,6 +281,9 @@ rescan:
         Con_ClearNotify();
         Cmd_TokenizeString(s);
         Com_Memset(cl.cmds, 0, sizeof(cl.cmds));
+#ifdef USE_VOIP
+        CL_VoipResetMap();
+#endif
         return qtrue;
     }
 

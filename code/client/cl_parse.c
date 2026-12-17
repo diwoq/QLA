@@ -20,6 +20,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "client.h"
+#ifdef USE_VOIP
+#include <opus.h>
+#endif
 
 char* svc_strings[256] = {
     "svc_bad",
@@ -328,6 +331,11 @@ void CL_SystemInfoChanged(void) {
     cl_connectedToPureServer = CL_UsesQ3A()
                              ? atoi(Info_ValueForKey(systemInfo, "sv_pure"))
                              : Cvar_VariableValue("sv_pure");
+
+#ifdef USE_VOIP
+    CL_VoipSetEnabled(clc.protocol == Q3A_MODERN_PROTOCOL_VERSION &&
+                      !Q_stricmp(Info_ValueForKey(systemInfo, "sv_voipProtocol"), "opus"));
+#endif
 }
 
 static void CL_ParseServerInfo(void) {
@@ -446,6 +454,9 @@ void CL_ParseGamestate(msg_t* msg) {
     CL_ParseServerInfo();
 
     CL_SystemInfoChanged();
+#ifdef USE_VOIP
+    CL_VoipResetMap();
+#endif
 
     if (cl_autoRecordDemo->integer && clc.demorecording)
         CL_StopRecord_f();
@@ -711,6 +722,101 @@ void CL_ParseCommandString(msg_t* msg) {
     CL_ReplayCommand(seq, clc.serverCommands[index]);
 }
 
+static void CL_ParseVoip(msg_t* msg, qboolean ignoreData) {
+    static short decoded[VOIP_MAX_PACKET_SAMPLES * 4];
+    int sender;
+    int generation;
+    int sequence;
+    int frames;
+    int packetsize;
+    int flags;
+    unsigned char encoded[1024];
+    int seqdiff;
+    int written;
+    int i;
+
+    sender = MSG_ReadShort(msg);
+    generation = MSG_ReadByte(msg);
+    sequence = MSG_ReadLong(msg);
+    frames = MSG_ReadByte(msg);
+    packetsize = MSG_ReadShort(msg);
+    flags = MSG_ReadBits(msg, VOIP_FLAGCNT);
+
+    (void)flags;
+
+    if (sender < 0 || generation < 0 || sequence < 0 || frames < 0 || packetsize < 0)
+        return;
+
+    if (packetsize > (int)sizeof(encoded)) {
+        int bytesleft = packetsize;
+
+        while (bytesleft > 0) {
+            int br = bytesleft;
+
+            if (br > (int)sizeof(encoded))
+                br = (int)sizeof(encoded);
+            MSG_ReadData(msg, encoded, br);
+            bytesleft -= br;
+        }
+        return;
+    }
+
+    MSG_ReadData(msg, encoded, packetsize);
+
+#ifdef USE_VOIP
+    if (ignoreData || !clc.voipEnabled || !clc.voipCodecInitialized)
+        return;
+    if (sender >= MAX_CLIENTS)
+        return;
+
+    seqdiff = sequence - clc.voipIncomingSequence[sender];
+    written = 0;
+
+    if (generation != clc.voipIncomingGeneration[sender]) {
+        opus_decoder_ctl((OpusDecoder*)clc.opusDecoder[sender], OPUS_RESET_STATE);
+        clc.voipIncomingGeneration[sender] = (byte)generation;
+        seqdiff = 0;
+    } else if (seqdiff < 0 || seqdiff * VOIP_MAX_PACKET_SAMPLES * 2 >= (int)sizeof(decoded)) {
+        opus_decoder_ctl((OpusDecoder*)clc.opusDecoder[sender], OPUS_RESET_STATE);
+        seqdiff = 0;
+    }
+
+    for (i = 0; i < seqdiff; i++) {
+        int numSamples;
+
+        if ((written + VOIP_MAX_PACKET_SAMPLES) * (int)sizeof(short) > (int)sizeof(decoded))
+            break;
+        numSamples = opus_decode((OpusDecoder*)clc.opusDecoder[sender], NULL, 0, decoded + written, VOIP_MAX_PACKET_SAMPLES, 0);
+        if (numSamples <= 0)
+            continue;
+        written += numSamples;
+    }
+
+    {
+        int numSamples = opus_decode((OpusDecoder*)clc.opusDecoder[sender], encoded, packetsize, decoded + written,
+                                      (int)(ARRAY_LEN(decoded) - written), 0);
+
+        if (numSamples > 0)
+            written += numSamples;
+    }
+
+    if (written > 0) {
+        S_VoiceSamples(sender, written, 48000, decoded, 1.0f);
+        CL_VoiceTalking(sender, qtrue);
+    }
+
+    clc.voipIncomingSequence[sender] = sequence + frames;
+#else
+    (void)ignoreData;
+    (void)sequence;
+    (void)frames;
+    (void)decoded;
+    (void)i;
+    (void)written;
+    (void)seqdiff;
+#endif
+}
+
 void CL_ParseServerMessage(msg_t* msg) {
     int cmd;
 
@@ -775,6 +881,16 @@ void CL_ParseServerMessage(msg_t* msg) {
                 } else {
                     CL_ParseDownload(msg);
                 }
+                break;
+            case svc_voipSpeex:
+                CL_ParseVoip(msg, qtrue);
+                break;
+            case svc_voipOpus:
+#ifdef USE_VOIP
+                CL_ParseVoip(msg, !clc.voipEnabled);
+#else
+                CL_ParseVoip(msg, qtrue);
+#endif
                 break;
         }
     }

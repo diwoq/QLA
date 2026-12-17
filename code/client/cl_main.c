@@ -23,6 +23,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <errno.h>
 #include <limits.h>
 #include "zlib.h"
+#ifdef USE_VOIP
+#include <opus.h>
+#endif
 #ifdef _WIN32
 #include <SDL3/SDL_atomic.h>
 #include <SDL3/SDL_thread.h>
@@ -116,6 +119,17 @@ cvar_t* cl_serverStatusResendTime;
 cvar_t* cl_lanForcePackets;
 
 cvar_t* cl_rate;
+
+#ifdef USE_VOIP
+static cvar_t* cl_voip;
+static cvar_t* cl_voipSend;
+static cvar_t* cl_voipSendTarget;
+static cvar_t* cl_voipCaptureMult;
+static void CL_VoipRecordDown(void);
+static void CL_VoipRecordUp(void);
+static void CL_VoipSendTo_f(void);
+static qboolean voipCapturing;
+#endif
 
 cvar_t* cl_steamId;
 
@@ -1679,6 +1693,9 @@ void CL_Disconnect(qboolean showMainMenu) {
 
     CL_ClearState();
 
+#ifdef USE_VOIP
+    CL_VoipShutdown();
+#endif
     Com_Memset(&clc, 0, sizeof(clc));
 
     clc.state = CA_DISCONNECTED;
@@ -3009,6 +3026,10 @@ static void CL_Q3AUserinfo(char info[MAX_INFO_STRING]) {
     clc.q3aSentDamagePlumsWeapons = Cvar_VariableIntegerValue("cg_damagePlumsWeapons");
     Info_SetValueForKey(info, "cg_damagePlums", clc.q3aSentDamagePlums ? "1" : "0");
     Info_SetValueForKey(info, "cg_damagePlumsWeapons", va("%d", clc.q3aSentDamagePlumsWeapons));
+#ifdef USE_VOIP
+    if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION && cl_voip->integer)
+        Info_SetValueForKey(info, "cl_voipProtocol", "opus");
+#endif
     if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION)
         Info_SetValueForKey(info, "client", "qla " PRODUCT_VERSION);
 }
@@ -4811,6 +4832,14 @@ void CL_Init(void) {
     }
     cl_rate = Cvar_Get("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);
     Cvar_CheckRange(cl_rate, 8000, 25000, qtrue);
+#ifdef USE_VOIP
+    cl_voip = Cvar_Get("cl_voip", "1", CVAR_ARCHIVE);
+    cl_voipSend = Cvar_Get("cl_voipSend", "0", 0);
+    cl_voipSendTarget = Cvar_Get("cl_voipSendTarget", "all", CVAR_ARCHIVE);
+    Cvar_SetDescription(cl_voipSendTarget,
+                        "Who hears you on an ioquake3 server: all, team, spatial, attacker, crosshair, none, or client numbers (0,1,2).");
+    cl_voipCaptureMult = Cvar_Get("cl_voipCaptureMult", "1", CVAR_ARCHIVE);
+#endif
     Cvar_Get("model", "sarge", CVAR_USERINFO | CVAR_ARCHIVE);
     Cvar_Get("headmodel", "sarge", CVAR_USERINFO | CVAR_ARCHIVE);
 
@@ -4883,6 +4912,11 @@ void CL_Init(void) {
     Cmd_AddCommand("clientviewprofile", CL_ClientViewProfile_f);
     Cmd_AddCommand("+voice", CL_VoiceOn_f);
     Cmd_AddCommand("-voice", CL_VoiceOff_f);
+#ifdef USE_VOIP
+    Cmd_AddCommand("+voiprecord", CL_VoipRecordDown);
+    Cmd_AddCommand("-voiprecord", CL_VoipRecordUp);
+    Cmd_AddCommand("voipSendTo", CL_VoipSendTo_f);
+#endif
     Cmd_AddCommand("showip", CL_ShowIP_f);
     Cmd_AddCommand("fs_openedList", CL_OpenedPK3List_f);
     Cmd_AddCommand("fs_referencedList", CL_ReferencedPK3List_f);
@@ -4968,6 +5002,11 @@ void CL_Shutdown(char* finalmsg, qboolean disconnect, qboolean quit) {
     CL_CrosshairShutdown();
     Cmd_RemoveCommand("postprocess_restart");
     Cmd_RemoveCommand("userinfo");
+#ifdef USE_VOIP
+    Cmd_RemoveCommand("+voiprecord");
+    Cmd_RemoveCommand("-voiprecord");
+    Cmd_RemoveCommand("voipSendTo");
+#endif
 
     CL_ShutdownInput();
     Con_Shutdown();
@@ -5660,7 +5699,7 @@ qboolean CL_VoicePlayerMuted(int clientNum) {
     return steamId ? CL_VoiceIsIgnored(steamId) : qfalse;
 }
 
-static void CL_VoiceTalking(int clientNum, qboolean talking) {
+void CL_VoiceTalking(int clientNum, qboolean talking) {
     if (cgvm) {
         VM_Call(cgvm, CG_SET_CLIENT_TALKING, clientNum, talking);
     }
@@ -5849,7 +5888,315 @@ static void CL_ClientViewProfile_f(void) {
     CL_OverlayOnPlayer_f("clientviewprofile", Steam_ShowProfile);
 }
 
+#ifdef USE_VOIP
+static qboolean CL_VoipQ3A(void) {
+    return clc.protocol == Q3A_MODERN_PROTOCOL_VERSION;
+}
+
+void CL_VoipShutdown(void) {
+    int i;
+
+    S_StopCapture();
+    voipCapturing = qfalse;
+    if (clc.opusEncoder) {
+        opus_encoder_destroy((OpusEncoder*)clc.opusEncoder);
+        clc.opusEncoder = NULL;
+    }
+    for (i = 0; i < MAX_CLIENTS; i++) {
+        if (clc.opusDecoder[i]) {
+            opus_decoder_destroy((OpusDecoder*)clc.opusDecoder[i]);
+            clc.opusDecoder[i] = NULL;
+        }
+    }
+    clc.voipCodecInitialized = qfalse;
+    clc.voipEnabled = qfalse;
+    clc.voipOutgoingDataSize = 0;
+    clc.voipOutgoingDataFrames = 0;
+}
+
+void CL_VoipResetMap(void) {
+    int i;
+
+    for (i = 0; i < MAX_CLIENTS; i++) {
+        clc.voipIncomingGeneration[i] = 0;
+        clc.voipIncomingSequence[i] = 0;
+        CL_VoiceTalking(i, qfalse);
+    }
+    clc.voipOutgoingDataSize = 0;
+    clc.voipOutgoingDataFrames = 0;
+}
+
+void CL_VoipSetEnabled(qboolean enable) {
+    int i;
+    int error;
+
+    if (!enable || !CL_VoipQ3A() || !cl_voip->integer) {
+        clc.voipEnabled = qfalse;
+        return;
+    }
+
+    clc.voipEnabled = qtrue;
+    if (clc.voipCodecInitialized)
+        return;
+
+    clc.opusEncoder = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &error);
+    if (error || !clc.opusEncoder) {
+        Com_Printf("VoIP: opus encoder failed (%d)\n", error);
+        clc.voipEnabled = qfalse;
+        clc.opusEncoder = NULL;
+        return;
+    }
+
+    for (i = 0; i < MAX_CLIENTS; i++) {
+        clc.opusDecoder[i] = opus_decoder_create(48000, 1, &error);
+        if (error || !clc.opusDecoder[i]) {
+            Com_Printf("VoIP: opus decoder %d failed (%d)\n", i, error);
+            CL_VoipShutdown();
+            return;
+        }
+        clc.voipIncomingGeneration[i] = 0;
+        clc.voipIncomingSequence[i] = 0;
+    }
+
+    clc.voipCodecInitialized = qtrue;
+    Com_Memset(clc.voipTargets, 0xff, sizeof(clc.voipTargets));
+    clc.voipFlags = 0;
+    Com_Printf("VoIP: opus ready\n");
+}
+
+static int CL_VoipClientTeam(int clientNum) {
+    int index;
+    const char* info;
+
+    if (clientNum < 0 || clientNum >= MAX_CLIENTS)
+        return -1;
+    index = Q3A_CS_PLAYERS + clientNum;
+    if (index < 0 || index >= MAX_CONFIGSTRINGS || !cl.gameState.stringOffsets[index])
+        return -1;
+    info = cl.gameState.stringData + cl.gameState.stringOffsets[index];
+    if (!info[0])
+        return -1;
+    return atoi(Info_ValueForKey(info, "t"));
+}
+
+static void CL_VoipAddTarget(int clientNum) {
+    if (clientNum < 0 || clientNum >= MAX_CLIENTS)
+        return;
+    clc.voipTargets[clientNum / 8] |= 1 << (clientNum % 8);
+}
+
+static qboolean CL_VoipWord(const char** target, const char* word) {
+    int length = (int)strlen(word);
+    char next;
+
+    if (Q_stricmpn(*target, word, length))
+        return qfalse;
+    next = (*target)[length];
+    if (next && next != ',' && next != ' ')
+        return qfalse;
+    *target += length;
+    return qtrue;
+}
+
+static void CL_VoipParseTargets(void) {
+    const char* target = cl_voipSendTarget->string;
+    int localTeam;
+
+    Com_Memset(clc.voipTargets, 0, sizeof(clc.voipTargets));
+    clc.voipFlags = 0;
+    if (!target[0] || !Q_stricmp(target, "all")) {
+        Com_Memset(clc.voipTargets, 0xff, sizeof(clc.voipTargets));
+        return;
+    }
+
+    localTeam = CL_VoipClientTeam(clc.clientNum);
+    while (*target) {
+        int val = -1;
+
+        while (*target == ',' || *target == ' ')
+            target++;
+        if (!*target)
+            break;
+
+        if (CL_VoipWord(&target, "all")) {
+            Com_Memset(clc.voipTargets, 0xff, sizeof(clc.voipTargets));
+            return;
+        }
+        if (CL_VoipWord(&target, "spatial")) {
+            clc.voipFlags |= VOIP_SPATIAL;
+            continue;
+        }
+        if (CL_VoipWord(&target, "none"))
+            continue;
+        if (CL_VoipWord(&target, "team")) {
+            int i;
+
+            if (localTeam < 0)
+                continue;
+            for (i = 0; i < MAX_CLIENTS; i++) {
+                if (CL_VoipClientTeam(i) == localTeam)
+                    CL_VoipAddTarget(i);
+            }
+            continue;
+        }
+        if (CL_VoipWord(&target, "attacker")) {
+            if (cgvm)
+                val = VM_Call(cgvm, CG_LAST_ATTACKER);
+        } else if (CL_VoipWord(&target, "crosshair")) {
+            if (cgvm)
+                val = VM_Call(cgvm, CG_CROSSHAIR_PLAYER);
+        } else if (*target >= '0' && *target <= '9') {
+            char* end = NULL;
+
+            val = (int)strtol(target, &end, 10);
+            target = end ? end : target + 1;
+        } else {
+            while (*target && *target != ',' && *target != ' ')
+                target++;
+            continue;
+        }
+
+        CL_VoipAddTarget(val);
+    }
+}
+
+static void CL_VoipNewGeneration(void) {
+    clc.voipOutgoingGeneration++;
+    if (!clc.voipOutgoingGeneration)
+        clc.voipOutgoingGeneration = 1;
+    clc.voipOutgoingSequence = 0;
+    opus_encoder_ctl((OpusEncoder*)clc.opusEncoder, OPUS_RESET_STATE);
+    CL_VoipParseTargets();
+    if (!(clc.voipFlags & VOIP_SPATIAL) && !Com_IsVoipTarget((uint8_t*)clc.voipTargets, sizeof(clc.voipTargets), -1))
+        Com_Printf("Voice target \"%s\" has nobody to send to.\n", cl_voipSendTarget->string);
+}
+
+static void CL_VoipRefuse(const char* reason) {
+    static int lastPrint;
+
+    if (cls.realtime - lastPrint < 1000 && cls.realtime >= lastPrint)
+        return;
+    lastPrint = cls.realtime;
+    Com_Printf("%s\n", reason);
+}
+
+static void CL_CaptureVoip(void) {
+    qboolean can;
+    qboolean finalFrame = qfalse;
+    float audioMult;
+
+    if (!CL_VoipQ3A() || !cl_voip->integer) {
+        if (voipCapturing) {
+            S_StopCapture();
+            voipCapturing = qfalse;
+        }
+        return;
+    }
+    if (!clc.voipCodecInitialized) {
+        if (cl_voipSend->integer)
+            CL_VoipRefuse("Voice: this server has not enabled opus.");
+        return;
+    }
+    if (clc.voipOutgoingDataSize > 0)
+        return;
+
+    audioMult = cl_voipCaptureMult->value;
+    can = clc.state == CA_ACTIVE && clc.voipEnabled && !clc.demoplaying && audioMult != 0.0f &&
+          cl_rate->integer >= 25000;
+
+    if (cl_voipSend->integer && !can) {
+        if (cl_rate->integer < 25000)
+            CL_VoipRefuse("Voice needs rate 25000.");
+        else if (!clc.voipEnabled)
+            CL_VoipRefuse("Voice: this server has not enabled opus.");
+        else if (clc.demoplaying)
+            CL_VoipRefuse("Voice is off while a demo is playing.");
+        else if (audioMult == 0.0f)
+            CL_VoipRefuse("Voice capture is off (cl_voipCaptureMult 0).");
+    }
+
+    if (cl_voipSend->integer && can) {
+        if (!voipCapturing) {
+            S_StartCapture();
+            CL_VoipNewGeneration();
+            voipCapturing = qtrue;
+        }
+    } else if (voipCapturing) {
+        finalFrame = qtrue;
+        voipCapturing = qfalse;
+    } else {
+        return;
+    }
+
+    {
+        int samples = S_AvailableCaptureSamples();
+        const int packetSamples = finalFrame ? VOIP_MAX_FRAME_SAMPLES : VOIP_MAX_PACKET_SAMPLES;
+
+        if (samples >= packetSamples) {
+            static opus_int16 sampbuffer[VOIP_MAX_PACKET_SAMPLES];
+            int frames;
+            int bytes;
+            int i;
+
+            if (samples > VOIP_MAX_PACKET_SAMPLES)
+                samples = VOIP_MAX_PACKET_SAMPLES;
+            samples -= samples % VOIP_MAX_FRAME_SAMPLES;
+            if (samples != VOIP_MAX_FRAME_SAMPLES && samples != VOIP_MAX_FRAME_SAMPLES * 2 &&
+                samples != VOIP_MAX_PACKET_SAMPLES) {
+                Com_DPrintf("VoIP: bad number of samples %d\n", samples);
+                samples = 0;
+            }
+
+            frames = samples / VOIP_MAX_FRAME_SAMPLES;
+            if (samples > 0) {
+                S_Capture(samples, (byte*)sampbuffer);
+                for (i = 0; i < samples; i++)
+                    sampbuffer[i] = (opus_int16)((float)sampbuffer[i] * audioMult);
+
+                bytes = opus_encode((OpusEncoder*)clc.opusEncoder, sampbuffer, samples, clc.voipOutgoingData,
+                                     (opus_int32)sizeof(clc.voipOutgoingData));
+                if (bytes <= 0) {
+                    Com_DPrintf("VoIP: encode failed for %d samples\n", samples);
+                    bytes = 0;
+                }
+                clc.voipOutgoingDataSize = bytes;
+                clc.voipOutgoingDataFrames = frames;
+            }
+        }
+    }
+
+    if (finalFrame)
+        S_StopCapture();
+}
+
+static void CL_VoipRecordDown(void) {
+    Cvar_Set("cl_voipSend", "1");
+}
+
+static void CL_VoipRecordUp(void) {
+    Cvar_Set("cl_voipSend", "0");
+}
+
+static void CL_VoipSendTo_f(void) {
+    if (Cmd_Argc() < 2) {
+        Com_Printf("voice target: \"%s\"\n", cl_voipSendTarget->string);
+        Com_Printf("usage: voipSendTo <all|team|spatial|attacker|crosshair|none|0,1,2>\n");
+        return;
+    }
+    Cvar_Set("cl_voipSendTarget", Cmd_ArgsFrom(1));
+}
+#endif
+
 static void CL_VoiceOn_f(void) {
+#ifdef USE_VOIP
+    if (clc.protocol == Q3A_PROTOCOL_VERSION) {
+        return;
+    }
+    if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION) {
+        Cvar_Set("cl_voipSend", "1");
+        return;
+    }
+#endif
     Steam_VoiceStart();
     if (Steam_VoiceRecording()) {
         CL_VoiceTalking(clc.clientNum, qtrue);
@@ -5857,7 +6204,18 @@ static void CL_VoiceOn_f(void) {
 }
 
 static void CL_VoiceOff_f(void) {
-    qboolean wasOn = Steam_VoiceRecording();
+    qboolean wasOn;
+
+#ifdef USE_VOIP
+    if (clc.protocol == Q3A_PROTOCOL_VERSION) {
+        return;
+    }
+    if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION) {
+        Cvar_Set("cl_voipSend", "0");
+        return;
+    }
+#endif
+    wasOn = Steam_VoiceRecording();
 
     Steam_VoiceStop();
     if (wasOn) {
@@ -5876,6 +6234,24 @@ void CL_VoiceFrame(void) {
     if (cl_voiceVolumesChanged && cls.realtime - cl_voiceVolumesChanged > 1000) {
         CL_VoiceVolumesSave();
     }
+
+#ifdef USE_VOIP
+    {
+        static qboolean voipShown;
+        qboolean want = clc.protocol == Q3A_MODERN_PROTOCOL_VERSION && cl_voipSend->integer && clc.state == CA_ACTIVE;
+
+        if (want != voipShown) {
+            voipShown = want;
+            CL_VoiceTalking(clc.clientNum, want);
+        }
+    }
+    if (clc.protocol == Q3A_MODERN_PROTOCOL_VERSION) {
+        if (Steam_VoiceRecording())
+            Steam_VoiceStop();
+        CL_CaptureVoip();
+        return;
+    }
+#endif
 
     if (!Steam_VoiceReady()) {
         return;
