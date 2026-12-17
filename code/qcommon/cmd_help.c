@@ -117,7 +117,9 @@ static const cmdHelp_t cmdHelp[] = {
     {"bindlist", "prints every key that has a binding"},
 
     {"connect", "joins a server\n"
-                "usage: connect <address[:port]>"},
+                "usage: connect [-4|-6] [-q3a|-68|-71|-91] <address[:port]>\n"
+                "a known Quake Live address uses 91 only; a known Q3A address retries its own protocol, then the other Q3A protocol\n"
+                "an unknown address connects on 91 first; if the server is not Quake Live, one getchallenge chooses 71 or 68"},
     {"reconnect", "rejoins the last server"},
     {"fullredirect", "answers a full server that offers another one: wait here for a slot, or go there now\n"
                      "usage: fullredirect <wait|go>"},

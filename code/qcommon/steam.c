@@ -3822,6 +3822,146 @@ uint64_t Steam_ClientSteamID(void) {
     return st.GetUserSteamID(st.user);
 }
 
+static qboolean Steam_AccountOk(uint64_t id) {
+    return (qboolean)((id >> 56) == 1 && ((id >> 52) & 0xF) == 1 && (uint32_t)id != 0);
+}
+
+#ifdef _WIN32
+static uint64_t Steam_ActiveUserID(void) {
+    HKEY key;
+    DWORD user = 0;
+    DWORD size = sizeof(user);
+    DWORD type = 0;
+
+    if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Valve\\Steam\\ActiveProcess", 0, KEY_QUERY_VALUE, &key) !=
+        ERROR_SUCCESS) {
+        return 0;
+    }
+    if (RegQueryValueExA(key, "ActiveUser", NULL, &type, (LPBYTE)&user, &size) != ERROR_SUCCESS || type != REG_DWORD) {
+        user = 0;
+    }
+    RegCloseKey(key);
+    if (!user) {
+        return 0;
+    }
+    return 76561197960265728ULL + (uint64_t)user;
+}
+
+static uint64_t Steam_LoginUsersID(void) {
+    char dir[MAX_OSPATH];
+    char path[MAX_OSPATH];
+    FILE* file;
+    char line[1024];
+    uint64_t current = 0;
+    uint64_t chosen = 0;
+    uint64_t newest = 0;
+    unsigned long long newestStamp = 0;
+    int depth = 0;
+    char* slash;
+
+    if (!SD_RegistryString("Software\\Valve\\Steam", "SteamPath", dir, sizeof(dir))) {
+        return 0;
+    }
+    for (slash = dir; *slash; slash++) {
+        if (*slash == '/') {
+            *slash = '\\';
+        }
+    }
+    Com_sprintf(path, sizeof(path), "%s\\config\\loginusers.vdf", dir);
+    file = fopen(path, "r");
+    if (!file) {
+        return 0;
+    }
+    while (fgets(line, sizeof(line), file)) {
+        char* text = line;
+        char* end;
+
+        while (*text == ' ' || *text == '\t') {
+            text++;
+        }
+        if (*text == '{') {
+            depth++;
+            continue;
+        }
+        if (*text == '}') {
+            if (depth == 2) {
+                current = 0;
+            }
+            if (depth > 0) {
+                depth--;
+            }
+            continue;
+        }
+        if (*text != '"') {
+            continue;
+        }
+        text++;
+        end = strchr(text, '"');
+        if (!end) {
+            continue;
+        }
+        *end = '\0';
+        if (depth == 1) {
+            uint64_t id = strtoull(text, NULL, 10);
+
+            current = Steam_AccountOk(id) ? id : 0;
+            continue;
+        }
+        if (depth != 2 || !current) {
+            continue;
+        }
+        if (!Q_stricmp(text, "MostRecent")) {
+            char* value = strchr(end + 1, '"');
+
+            if (value && value[1] == '1') {
+                chosen = current;
+            }
+        } else if (!Q_stricmp(text, "timestamp")) {
+            char* value = strchr(end + 1, '"');
+            unsigned long long stamp;
+
+            if (!value) {
+                continue;
+            }
+            stamp = strtoull(value + 1, NULL, 10);
+            if (stamp >= newestStamp) {
+                newestStamp = stamp;
+                newest = current;
+            }
+        }
+    }
+    fclose(file);
+    return chosen ? chosen : newest;
+}
+#endif
+
+uint64_t Steam_KnownAccountID(void) {
+    static uint64_t saved;
+    static qboolean looked;
+    uint64_t id = Steam_ClientSteamID();
+
+    if (Steam_AccountOk(id)) {
+        return id;
+    }
+    if (saved) {
+        return saved;
+    }
+    if (looked) {
+        return 0;
+    }
+    looked = qtrue;
+#ifdef _WIN32
+    id = Steam_ActiveUserID();
+    if (!Steam_AccountOk(id)) {
+        id = Steam_LoginUsersID();
+    }
+#endif
+    if (Steam_AccountOk(id)) {
+        saved = id;
+    }
+    return saved;
+}
+
 qboolean Steam_SetRichPresence(const char* key, const char* value) {
     if (!st.clientUp || !st.friends || !st.SetRichPresence) {
         return qfalse;

@@ -113,6 +113,7 @@ void Steam_P2PHello(uint64_t to, qboolean asServer);
 qboolean Steam_GS_SendReport(uint64_t to, const void* data, int size);
 void* Steam_P2PReadReport(int* size);
 uint64_t Steam_ClientSteamID(void);
+uint64_t Steam_KnownAccountID(void);
 void Steam_ShowFriendAdd(uint64_t steamId);
 void Steam_ShowProfile(uint64_t steamId);
 void Steam_ShowChat(uint64_t steamId);
