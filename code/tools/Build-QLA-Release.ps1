@@ -61,6 +61,7 @@ foreach ($name in 'qla.exe','qla-vulkan.exe','SDL3.dll',"opengl1$arch.dll","open
     $files[$name] = (Get-Item -LiteralPath (Join-Path $output $name)).FullName
 }
 $files['COPYING.txt'] = Join-Path $repo 'COPYING.txt'
+$files['README.txt'] = Join-Path $repo 'misc\q3a\README.txt'
 $files['q3a/Copy pak0-pak8 here.txt'] = Join-Path $repo 'misc\q3a\Copy pak0-pak8 here.txt'
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
