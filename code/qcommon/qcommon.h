@@ -231,6 +231,10 @@ enum svc_ops_e {
     svc_download,
     svc_snapshot,
     svc_EOF,
+
+    // ioquake3 protocol 71. Not used by protocol 91.
+    svc_voipSpeex,
+    svc_voipOpus,
 };
 
 enum clc_ops_e {
@@ -240,7 +244,13 @@ enum clc_ops_e {
     clc_moveNoDelta,
     clc_clientCommand,
     clc_EOF,
+
+    // ioquake3 protocol 71. Not used by protocol 91.
+    clc_voipSpeex,
+    clc_voipOpus,
 };
+
+qboolean Com_IsVoipTarget(uint8_t* voipTargets, int voipTargetsSize, int clientNum);
 
 typedef struct vm_s vm_t;
 

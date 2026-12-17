@@ -204,6 +204,22 @@ typedef struct {
     float aviVideoFrameRemainder;
     float aviSoundFrameRemainder;
 
+#ifdef USE_VOIP
+    qboolean voipEnabled;
+    qboolean voipCodecInitialized;
+    void* opusDecoder[MAX_CLIENTS];
+    byte voipIncomingGeneration[MAX_CLIENTS];
+    int voipIncomingSequence[MAX_CLIENTS];
+    void* opusEncoder;
+    int voipOutgoingDataSize;
+    int voipOutgoingDataFrames;
+    int voipOutgoingSequence;
+    byte voipOutgoingGeneration;
+    byte voipOutgoingData[1024];
+    byte voipTargets[(MAX_CLIENTS + 7) / 8];
+    byte voipFlags;
+#endif
+
     netchan_t netchan;
 } clientConnection_t;
 
@@ -468,6 +484,12 @@ qboolean CL_ClubActive(void);
 qhandle_t CL_ClubFlag(uint64_t steamId);
 void CL_ClubClearShaders(void);
 void CL_VoiceFrame(void);
+void CL_VoiceTalking(int clientNum, qboolean talking);
+#ifdef USE_VOIP
+void CL_VoipSetEnabled(qboolean enable);
+void CL_VoipShutdown(void);
+void CL_VoipResetMap(void);
+#endif
 void CL_MatchReportFrame(void);
 void CL_MatchMedia(const char* path);
 int CL_ReadMatchFile(const char* name, char* buf, int size);

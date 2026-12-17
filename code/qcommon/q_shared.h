@@ -765,6 +765,16 @@ typedef struct {
     char string[MAX_CVAR_VALUE_STRING];
 } vmCvar_t;
 
+// ioquake3 VoIP packet flags. VOIP_FLAGCNT is the width of the flag field.
+#define VOIP_SPATIAL 0x01
+#define VOIP_DIRECT 0x02
+#define VOIP_FLAGCNT 2
+
+// 20 ms at 48 kHz. Opus will encode up to three frames in one packet.
+#define VOIP_MAX_FRAME_SAMPLES (20 * 48)
+#define VOIP_MAX_PACKET_FRAMES 3
+#define VOIP_MAX_PACKET_SAMPLES (VOIP_MAX_FRAME_SAMPLES * VOIP_MAX_PACKET_FRAMES)
+
 #include "surfaceflags.h"
 
 #define PLANE_X 0

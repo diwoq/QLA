@@ -390,6 +390,7 @@ qboolean S_Restart(void) {
 }
 
 void S_Shutdown(void) {
+    S_CaptureShutdown();
     S_AsyncLoadDiscard();
 
     if (si.Shutdown) {
