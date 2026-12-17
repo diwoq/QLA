@@ -3382,7 +3382,11 @@ static const char* CG_FeederItemText(float feederID, int index, int column, qhan
             }
 #ifdef CGAME_Q3A
             if (CG_Q3ARoundIcon(sp, team, handle)) {
-                return *handle ? "" : " ";
+                // Handle 0 is the default image, so a missing status icon draws as a gray square.
+                if (!*handle) {
+                    *handle = -1;
+                }
+                return "";
             }
 #endif
             powerup = CG_ScorePowerupIcon(sp->client);
