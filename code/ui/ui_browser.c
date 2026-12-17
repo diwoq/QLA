@@ -473,7 +473,11 @@ static int BR_SortCompare(const void* a, const void* b) {
 
     switch (brf.sort) {
         case BR_SORT_NAME:
-            c = strcmp(x->name, y->name);
+            if (x->q3a || y->q3a) {
+                c = Q_stricmp(x->q3a ? x->cleanName : x->name, y->q3a ? y->cleanName : y->name);
+            } else {
+                c = strcmp(x->name, y->name);
+            }
             break;
         case BR_SORT_GAMETYPE:
             c = strcmp(x->gametype, y->gametype);
@@ -627,6 +631,316 @@ static void BR_GroupServers(void) {
     }
 }
 
+/* Q3A hostnames, as in OSP's server list: ^0-^9 and ^Xrrggbb stay,
+   the sort digit after the first digit code is dropped, effect codes do not apply. */
+static int BR_HostnameCode(const char* src) {
+    int i;
+
+    if (src[0] != '^' || src[1] == '\0') {
+        return 0;
+    }
+    if (src[1] >= '0' && src[1] <= '9') {
+        return 2;
+    }
+    if (src[1] != 'X' && src[1] != 'x') {
+        return 0;
+    }
+    for (i = 2; i < 8; i++) {
+        char c = src[i];
+
+        if (c == '\0' || !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+            return 0;
+        }
+    }
+    return 8;
+}
+
+static void BR_CopyHostname(char* dst, int size, const char* src) {
+    char* end = dst + size - 1;
+    qboolean firstDigit = qtrue;
+
+    while (*src && dst < end) {
+        int len = BR_HostnameCode(src);
+
+        if (len > 0) {
+            const char* code = src;
+            qboolean digit = (qboolean)(src[1] >= '0' && src[1] <= '9');
+
+            src += len;
+            if (firstDigit && digit) {
+                if (*src >= '0' && *src <= '9') {
+                    src++;
+                }
+                firstDigit = qfalse;
+            }
+            if (dst + len > end) {
+                break;
+            }
+            while (len--) {
+                *dst++ = *code++;
+            }
+            continue;
+        }
+        if (*src == '^') {
+            src++;
+            continue;
+        }
+        if (*src >= ' ' && *src <= '~') {
+            *dst++ = *src++;
+            continue;
+        }
+        src++;
+    }
+    *dst = '\0';
+}
+
+static int BR_Utf8Len(const char* s) {
+    unsigned char c = (unsigned char)*s;
+    int n = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+    int i;
+
+    for (i = 1; i < n; i++) {
+        if (((unsigned char)s[i] & 0xc0) != 0x80) {
+            return 1;
+        }
+    }
+    return n;
+}
+
+static void BR_VisibleName(const char* text, char* dst, int size) {
+    int o = 0;
+
+    while (*text && o < size - 1) {
+        int n = BR_HostnameCode(text);
+
+        if (n) {
+            text += n;
+            continue;
+        }
+        n = BR_Utf8Len(text);
+        if (o + n >= size) {
+            break;
+        }
+        memcpy(dst + o, text, n);
+        o += n;
+        text += n;
+    }
+    dst[o] = '\0';
+}
+
+static qboolean BR_HasHostnameColor(const char* text) {
+    while (*text) {
+        int n = BR_HostnameCode(text);
+
+        if (n) {
+            return qtrue;
+        }
+        text++;
+    }
+    return qfalse;
+}
+
+static void BR_ApplyHostnameCode(const char* code, int len, const float* base, vec4_t out) {
+    if (len == 8) {
+        int rgb = -1;
+
+        Q_OSPColorToken(code, &rgb);
+        if (rgb >= 0) {
+            Q_UnpackRGB(rgb, out);
+            out[3] = base[3];
+            return;
+        }
+    }
+    Vector4Copy(Q_ColorFromCodeIndex(Q_ColorCodeIndex(code[1], qtrue)), out);
+    out[3] = base[3];
+}
+
+static float BR_RangeAdvance(int font, float size, const char* text, int begin, int end, qboolean bold) {
+    float w = 0;
+    int i = begin;
+
+    while (i < end && text[i]) {
+        int n = BR_HostnameCode(text + i);
+        int run;
+
+        if (n && i + n <= end) {
+            i += n;
+            continue;
+        }
+        run = i;
+        while (i < end && text[i] && text[i] != '^') {
+            i++;
+        }
+        if (i == run) {
+            i++;
+        }
+        w += SM_AdvanceRaw(font, size, text + run, i - run, bold);
+    }
+    return w;
+}
+
+static int BR_FitHostnameBytes(int font, float size, const char* text, int begin, int end, float width, qboolean bold) {
+    int i = begin;
+    int best = begin;
+
+    if (width <= 0) {
+        return begin;
+    }
+    while (i < end && text[i]) {
+        int n = BR_HostnameCode(text + i);
+        int next;
+
+        if (n && i + n <= end) {
+            i += n;
+            best = i;
+            continue;
+        }
+        next = i + (text[i] == '^' ? 1 : BR_Utf8Len(text + i));
+        if (next > end) {
+            next = end;
+        }
+        if (BR_RangeAdvance(font, size, text, begin, next, bold) > width) {
+            break;
+        }
+        i = next;
+        best = i;
+    }
+    return best;
+}
+
+static float BR_PaintHostname(float x, float baseline, int font, float size, const float* base, const char* text,
+                              int begin, int end, qboolean bold, const float* paint) {
+    vec4_t color;
+    int i = 0;
+    float at = x;
+
+    Vector4Copy(base, color);
+    while (i < begin && text[i]) {
+        int n = BR_HostnameCode(text + i);
+
+        if (n) {
+            if (!paint) {
+                BR_ApplyHostnameCode(text + i, n, base, color);
+            }
+            i += n;
+            continue;
+        }
+        i += text[i] == '^' ? 1 : BR_Utf8Len(text + i);
+    }
+    i = begin;
+    while (i < end && text[i]) {
+        int n = BR_HostnameCode(text + i);
+        int run;
+
+        if (n && i + n <= end) {
+            if (!paint) {
+                BR_ApplyHostnameCode(text + i, n, base, color);
+            }
+            i += n;
+            continue;
+        }
+        run = i;
+        while (i < end && text[i] && text[i] != '^') {
+            i++;
+        }
+        if (i == run) {
+            i++;
+        }
+        SM_TextRaw(at, baseline, font, size, paint ? paint : color, text + run, i - run, bold);
+        at += SM_AdvanceRaw(font, size, text + run, i - run, bold);
+    }
+    return at - x;
+}
+
+static void BR_FitHostname(float x, float baseline, int font, float size, const float* color, const char* text,
+                           float width, qboolean bold) {
+    int total = (int)strlen(text);
+    int cut;
+    float ellipsis;
+
+    if (BR_RangeAdvance(font, size, text, 0, total, bold) <= width) {
+        BR_PaintHostname(x, baseline, font, size, color, text, 0, total, bold, NULL);
+        return;
+    }
+    ellipsis = SM_AdvanceRaw(font, size, BR_ELLIPSIS, -1, bold);
+    cut = BR_FitHostnameBytes(font, size, text, 0, total, width - ellipsis, bold);
+    x += BR_PaintHostname(x, baseline, font, size, color, text, 0, cut, bold, NULL);
+    SM_TextRaw(x, baseline, font, size, color, BR_ELLIPSIS, -1, bold);
+}
+
+static int BR_WrapHostname(int font, float size, const char* text, float width, int* starts, int* lens, qboolean bold) {
+    int total = (int)strlen(text);
+    int pos = 0;
+    int lines = 0;
+
+    if (BR_RangeAdvance(font, size, text, 0, total, bold) <= width) {
+        starts[0] = 0;
+        lens[0] = total;
+        return total ? 1 : 0;
+    }
+    while (pos < total && lines < SM_MAX_LINES) {
+        int fit = -1;
+        int end;
+
+        while (pos < total && text[pos] == ' ') {
+            pos++;
+        }
+        if (pos >= total) {
+            break;
+        }
+        end = pos;
+        while (end < total) {
+            int next = end;
+
+            while (next < total && text[next] == ' ') {
+                next++;
+            }
+            while (next < total && text[next] != ' ') {
+                int n = BR_HostnameCode(text + next);
+
+                next += (n && next + n <= total) ? n : (text[next] == '^' ? 1 : BR_Utf8Len(text + next));
+            }
+            if (fit >= 0 && BR_RangeAdvance(font, size, text, pos, next, bold) > width) {
+                break;
+            }
+            fit = next;
+            end = next;
+        }
+        if (fit < 0) {
+            break;
+        }
+        starts[lines] = pos;
+        lens[lines] = fit - pos;
+        lines++;
+        pos = fit;
+    }
+    return lines;
+}
+
+static void BR_ShadowHostname(float x, float baseline, int font, float size, const char* text, int begin, int len,
+                              float width) {
+    float off = SM_Len(2.0f);
+    int end = begin + len;
+    int cut = end;
+    float ellipsis = SM_AdvanceRaw(font, size, BR_ELLIPSIS, -1, qfalse);
+    qboolean trunc = qfalse;
+    float used;
+
+    if (end < begin) {
+        return;
+    }
+    if (BR_RangeAdvance(font, size, text, begin, end, qfalse) > width) {
+        cut = BR_FitHostnameBytes(font, size, text, begin, end, width - ellipsis, qfalse);
+        trunc = qtrue;
+    }
+    used = BR_PaintHostname(x + off, baseline + off, font, size, brWhite, text, begin, cut, qfalse, brBlack);
+    BR_PaintHostname(x, baseline, font, size, brWhite, text, begin, cut, qfalse, NULL);
+    if (trunc) {
+        SM_TextRaw(x + off + used, baseline + off, font, size, brBlack, BR_ELLIPSIS, -1, qfalse);
+        SM_TextRaw(x + used, baseline, font, size, brWhite, BR_ELLIPSIS, -1, qfalse);
+    }
+}
+
 static void BR_Collect(void) {
     char info[MAX_STRING_CHARS];
     int count = trap_LAN_GetServerCount(AS_GLOBAL);
@@ -650,11 +964,14 @@ static void BR_Collect(void) {
         s->players = atoi(Info_ValueForKey(info, "g_humanplayers"));
         if (s->q3a) {
             int mode = atoi(Info_ValueForKey(info, "gametype"));
+            char raw[sizeof(s->name)];
 
             s->mode = mode;
-            Q_strncpyz(s->cleanName, s->name, sizeof(s->cleanName));
-            Q_CleanStr(s->cleanName);
+            Q_strncpyz(raw, s->name, sizeof(raw));
+            BR_CopyHostname(s->name, sizeof(s->name), raw);
+            BR_VisibleName(s->name, s->cleanName, sizeof(s->cleanName));
             if (!s->cleanName[0]) {
+                Q_strncpyz(s->name, s->address, sizeof(s->name));
                 Q_strncpyz(s->cleanName, s->address, sizeof(s->cleanName));
             }
             Q_CleanStr(s->map);
@@ -730,7 +1047,7 @@ static qboolean BR_Refreshing(void) {
 }
 
 static void BR_Connect(const brServer_t* s) {
-    trap_Cmd_ExecuteText(EXEC_APPEND, va("connect %s%s\n", s->q3a ? "-68 " : "", s->address));
+    trap_Cmd_ExecuteText(EXEC_APPEND, va("connect %s%s\n", s->q3a ? "-q3a " : "-91 ", s->address));
 }
 
 static void BR_Join(const brServer_t* s) {
@@ -1046,7 +1363,14 @@ static const int* BR_Mins(brServer_t* s) {
         return s->mins;
     }
     s->mins[0] = BR_Px(2 * SM_Len(5.0f) + SM_Len(79.0f));
-    w = BR_WordsMin(14.6667f, s->name, qtrue);
+    if (s->q3a && BR_HasHostnameColor(s->name)) {
+        char shown[64];
+
+        BR_VisibleName(s->name, shown, sizeof(shown));
+        w = BR_WordsMin(14.6667f, shown[0] ? shown : s->name, qtrue);
+    } else {
+        w = BR_WordsMin(14.6667f, s->name, qtrue);
+    }
     s->mins[0] = w > s->mins[0] ? w : s->mins[0];
     if (s->password) {
         w = BR_Px(SM_IconWidth(14.6667f, SM_FA_LOCK));
@@ -1442,7 +1766,11 @@ static void BR_DrawRow(const brServer_t* s, int row, float x, float y, const brC
         if (SM_TextInside(baseline, 14.6667f, clip)) {
             float room = x + mainW - tx - pad;
 
-            BR_TextFit(tx, baseline, 14.6667f, brRowText, s->name, room, qtrue, FONT_SANS);
+            if (s->q3a && BR_HasHostnameColor(s->name)) {
+                BR_FitHostname(tx, baseline, FONT_SANS, 14.6667f, brRowText, s->name, room, qtrue);
+            } else {
+                BR_TextFit(tx, baseline, 14.6667f, brRowText, s->name, room, qtrue, FONT_SANS);
+            }
         }
     }
 
@@ -2004,7 +2332,9 @@ static void BR_DrawDetails(float x, float top, float w, float height) {
             SM_Pic(x, y, (float)(int)(480.0f * scale) / smScale, (float)(int)(270.0f * scale) / smScale, shot, &box);
         }
         SM_SetSpacing(SM_SPACING_H1);
-        n1 = SM_Wrap(FONT_DEFAULT, 24.0f, s->name, inner, starts1, lens1);
+        n1 = s->q3a && BR_HasHostnameColor(s->name)
+                 ? BR_WrapHostname(FONT_DEFAULT, 24.0f, s->name, inner, starts1, lens1, qfalse)
+                 : SM_Wrap(FONT_DEFAULT, 24.0f, s->name, inner, starts1, lens1);
         SM_SetSpacing(SM_SPACING_H4);
         Com_sprintf(text, sizeof(text), "%s: %s", s->gametype, BR_MapName(s->map));
         n4 = SM_Wrap(FONT_SANS, 18.6667f, text, inner, starts4, lens4);
@@ -2021,8 +2351,13 @@ static void BR_DrawDetails(float x, float top, float w, float height) {
         ly = infoY + pad;
         SM_SetSpacing(SM_SPACING_H1);
         for (i = 0; i < n1; i++, ly += line1) {
-            BR_ShadowLine(x + pad, SM_Baseline(FONT_DEFAULT, 24.0f, ly, line1), FONT_DEFAULT, 24.0f,
-                          s->name + starts1[i], lens1[i], inner);
+            if (s->q3a && BR_HasHostnameColor(s->name)) {
+                BR_ShadowHostname(x + pad, SM_Baseline(FONT_DEFAULT, 24.0f, ly, line1), FONT_DEFAULT, 24.0f, s->name,
+                                  starts1[i], lens1[i], inner);
+            } else {
+                BR_ShadowLine(x + pad, SM_Baseline(FONT_DEFAULT, 24.0f, ly, line1), FONT_DEFAULT, 24.0f,
+                              s->name + starts1[i], lens1[i], inner);
+            }
         }
         SM_SetSpacing(SM_SPACING_H4);
         for (i = 0; i < n4; i++, ly += line4) {
@@ -2206,7 +2541,11 @@ static void BR_DrawGameInfo(void) {
             32, brYellow, "\xc3\x97", -1, qfalse);
     SM_Hit(x + w - 24, y - 8, 24, 32, BR_HIT_MODAL_CLOSE, 0, NULL);
     SM_SetSpacing(SM_SPACING_H1);
-    BR_TextFit(x, SM_Baseline(FONT_DEFAULT, 48, y, 57.6f), 48, smText, s->name, w - 40, qfalse, FONT_DEFAULT);
+    if (s->q3a && BR_HasHostnameColor(s->name)) {
+        BR_FitHostname(x, SM_Baseline(FONT_DEFAULT, 48, y, 57.6f), FONT_DEFAULT, 48, smText, s->name, w - 40, qfalse);
+    } else {
+        BR_TextFit(x, SM_Baseline(FONT_DEFAULT, 48, y, 57.6f), 48, smText, s->name, w - 40, qfalse, FONT_DEFAULT);
+    }
     y += 57.6f;
     Com_sprintf(text, sizeof(text), "%s on %s", s->gametype, BR_MapName(s->map));
     SM_TextRaw(x, SM_Baseline(SM_SansSerifFace(), 29.3333f, y, 36.6667f), SM_SansSerifFace(), 29.3333f, smText, text,
