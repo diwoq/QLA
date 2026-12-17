@@ -18,6 +18,68 @@ permissions:
 
 jobs:
 
+  version:
+    name: QLA version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      with:
+        persist-credentials: false
+        fetch-depth: 1
+    - name: Compare PRODUCT_VERSION with the previous main commit
+      id: check
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if [[ "${{ github.event_name }}" != "push" || "${{ github.ref }}" != "refs/heads/main" ]]; then
+          echo "release=false" >> "$GITHUB_OUTPUT"
+          echo "version=" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        version=$(awk -F'"' '/^#define PRODUCT_VERSION / { print $2; exit }' code/qcommon/qla_version.h)
+        if [[ -z "$version" || ! "$version" =~ ^[0-9A-Za-z][0-9A-Za-z.-]*$ ]]; then
+          echo "::error::Unsupported PRODUCT_VERSION: ${version:-<empty>}"
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        before="${{ github.event.before }}"
+        if [[ ! "$before" =~ ^[0-9a-fA-F]{40}$ ]]; then
+          echo "::error::Unexpected previous commit: $before"
+          exit 1
+        fi
+        if [[ "$before" =~ ^0+$ ]]; then
+          echo "QLA version $version has no previous commit; publishing it."
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if ! git fetch --no-tags --depth=1 origin "$before"; then
+          echo "::warning::Previous commit $before is unavailable. Publishing $version if it is not already stored."
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        old=$(git show "${before}:code/qcommon/qla_version.h" 2>/dev/null | awk -F'"' '/^#define PRODUCT_VERSION / { print $2; exit }' || true)
+        if [[ "$version" == "$old" ]]; then
+          echo "QLA version unchanged ($version)."
+          if gh release view "v${version}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>"$RUNNER_TEMP/qla-release-check.txt"; then
+            echo "Release v${version} is already stored; skipping."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif grep -qi 'release not found' "$RUNNER_TEMP/qla-release-check.txt"; then
+            echo "Release v${version} is not stored yet; publishing the current build."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not check whether v${version} is already released"
+            cat "$RUNNER_TEMP/qla-release-check.txt"
+            exit 1
+          fi
+        else
+          echo "QLA version changed: ${old:-<none>} -> $version"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+        fi
+
   linux:
     name: Linux ${{ matrix.arch }}
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
@@ -182,13 +244,14 @@ jobs:
 
   windows:
     name: Windows ${{ matrix.platform }}
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: [version]
+    if: ${{ always() && !cancelled() && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || needs.version.outputs.release == 'true') }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.windows_only) && '[{"platform":"x64","dir":"x64","arch":"x86_64"}]' || '[{"platform":"x64","dir":"x64","arch":"x86_64"},{"platform":"ARM64","dir":"arm64","arch":"arm64"}]') }}
+        include: ${{ fromJSON(((github.event_name == 'workflow_dispatch' && inputs.windows_only) || (needs.version.outputs.release == 'true' && github.ref_type != 'tag')) && '[{"platform":"x64","dir":"x64","arch":"x86_64"}]' || '[{"platform":"x64","dir":"x64","arch":"x86_64"},{"platform":"ARM64","dir":"arm64","arch":"arm64"}]') }}
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -295,13 +358,104 @@ jobs:
         sha256sum qla-${version}-* > SHA256SUMS.txt
         flags=()
         if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
-        if gh release view "$GITHUB_REF_NAME" --json isDraft > "$RUNNER_TEMP/qla-release.json"; then
-          if [[ $(jq -r .isDraft "$RUNNER_TEMP/qla-release.json") != true ]]; then
-            echo "::error::Release $GITHUB_REF_NAME is already published"
-            exit 1
+        if gh release view "$GITHUB_REF_NAME" --json isDraft,assets > "$RUNNER_TEMP/qla-release.json"; then
+          if [[ $(jq -r .isDraft "$RUNNER_TEMP/qla-release.json") == true ]]; then
+            gh release upload "$GITHUB_REF_NAME" --clobber qla-${version}-* SHA256SUMS.txt
+          else
+            echo "Release $GITHUB_REF_NAME is already published. Keeping stored archives."
+            to_upload=()
+            for asset in qla-${version}-*; do
+              if jq -e --arg name "$asset" '.assets[] | select(.name == $name)' "$RUNNER_TEMP/qla-release.json" >/dev/null; then
+                echo "Keeping $asset"
+              else
+                to_upload+=("$asset")
+              fi
+            done
+            if ((${#to_upload[@]})); then
+              gh release upload "$GITHUB_REF_NAME" "${to_upload[@]}"
+            fi
           fi
-          gh release upload "$GITHUB_REF_NAME" --clobber qla-${version}-* SHA256SUMS.txt
         else
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
             --title "QLA $version" "${flags[@]}" qla-${version}-* SHA256SUMS.txt
+        fi
+
+  publish:
+    name: Publish Windows and Linux release
+    needs: [version, linux, windows]
+    if: ${{ always() && needs.version.outputs.release == 'true' && needs.windows.result == 'success' && needs.linux.result != 'cancelled' && needs.linux.result != 'skipped' && !cancelled() }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: qla-release-${{ needs.version.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: qla-windows-x86_64
+        path: release
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: qla-linux-x86_64
+        path: release
+    - name: Publish the Windows and Linux archives
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        version=$(awk -F'"' '/^#define PRODUCT_VERSION / { print $2; exit }' code/qcommon/qla_version.h)
+        expected="${{ needs.version.outputs.version }}"
+        if [[ -z "$version" || "$version" != "$expected" ]]; then
+          echo "::error::PRODUCT_VERSION ($version) does not match the version selected for release ($expected)"
+          exit 1
+        fi
+        win="qla-${version}-windows-x86_64.zip"
+        lin="qla-${version}-linux-x86_64.tar.gz"
+        test -s "release/$win"
+        test -s "release/$lin"
+        tag="v${version}"
+        notes=$(printf '%s\n' \
+          "QLA ${version}" \
+          "" \
+          "- Windows x64: ${win}" \
+          "- Linux x86_64: ${lin}" \
+          "" \
+          "Older QLA releases stay on this page." \
+          "Предыдущие версии QLA остаются в этом списке.")
+        flags=()
+        if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
+        cd release
+        if ! gh release view "$tag" --json isDraft,assets > "$RUNNER_TEMP/qla-release.json"; then
+          sha256sum "$win" "$lin" > SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --title "QLA $version" \
+            --notes "$notes" "${flags[@]}" "$win" "$lin" SHA256SUMS.txt
+          echo "Published $tag"
+          exit 0
+        fi
+        echo "Release $tag already exists. Keeping stored archives."
+        missing=()
+        for asset in "$win" "$lin"; do
+          if jq -e --arg name "$asset" '.assets[] | select(.name == $name)' "$RUNNER_TEMP/qla-release.json" >/dev/null; then
+            echo "Keeping $asset"
+          else
+            missing+=("$asset")
+          fi
+        done
+        if ((${#missing[@]})); then
+          gh release upload "$tag" "${missing[@]}"
+        fi
+        sums_missing=0
+        if ! jq -e '.assets[] | select(.name == "SHA256SUMS.txt")' "$RUNNER_TEMP/qla-release.json" >/dev/null; then
+          sums_missing=1
+        fi
+        if ((${#missing[@]} || sums_missing)); then
+          work="$RUNNER_TEMP/qla-sums"
+          rm -rf "$work"
+          mkdir -p "$work"
+          gh release download "$tag" --dir "$work" --pattern "$win" --pattern "$lin"
+          (cd "$work" && sha256sum "$win" "$lin" > SHA256SUMS.txt)
+          gh release upload "$tag" --clobber "$work/SHA256SUMS.txt"
         fi
