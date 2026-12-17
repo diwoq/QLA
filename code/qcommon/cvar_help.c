@@ -1144,7 +1144,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"cl_rendererDefault", "the renderer that was the default when your config was written, so a new default reaches a config that kept the old one"},
     {"cl_running", "set by the game: 1 while the client runs"},
     {"cl_serverStatusResendTime", "milliseconds before asking a server for its status again"},
-    {"cl_steamId", "the Steam account the game gives the servers; 0 takes the one Steam is signed in with"},
+    {"cl_steamId", "Steam account used for the Q3A player id; 0 fills in the account Steam already has at startup"},
     {"cl_viewAccel", "view acceleration of the joystick (no effect in this build)"},
     {"sex", "kept from Quake 3, where it picked your player's voice (no effect in this build)"},
     {"teamtask", "the job you took in the team orders menu, sent to the server"},

@@ -62,9 +62,8 @@ static int Netchan_FragmentSize(const netchan_t* chan) {
 }
 
 static int Netchan_ChallengeChecksum(const netchan_t* chan, int sequence) {
-    uint32_t challenge = (uint32_t)chan->challenge;
-
-    return (int)(challenge ^ ((uint32_t)sequence * challenge));
+    // Same expression as ioquake3 NETCHAN_GENCHECKSUM.
+    return chan->challenge ^ (sequence * chan->challenge);
 }
 
 void Netchan_TransmitNextFragment(netchan_t* chan) {

@@ -1004,7 +1004,7 @@ void CL_WritePacket(void) {
 
         key = clc.checksumFeed;
         key ^= clc.serverMessageSequence;
-        key ^= clc.serverCommandKeys[clc.serverCommandSequence & (MAX_RELIABLE_COMMANDS - 1)];
+        key ^= MSG_HashKey(clc.serverCommands[clc.serverCommandSequence & (MAX_RELIABLE_COMMANDS - 1)], 32);
 
         for (i = 0; i < count; i++) {
             j = (cl.cmdNumber - count + i + 1) & CMD_MASK;

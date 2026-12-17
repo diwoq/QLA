@@ -4181,16 +4181,16 @@ static const pack_t* FS_Q3AModuleArchive(const char* filename) {
 			return search->pack;
 		}
 	}
-	Com_Error(ERR_DROP, "Q3A pure server: no approved PK3 contains %s", filename);
 	return NULL;
 }
 
-static void FS_Q3APureChecksums(char* info, int size) {
+static qboolean FS_Q3APureChecksums(char* info, int size) {
 	const pack_t* cgame;
 	const pack_t* ui;
 	searchpath_t* search;
 	int checksums[MAX_INFO_VALUE / 2], count = 0, checksum = fs_checksumFeed;
 
+	info[0] = '\0';
 	// sv_pure can request a checksum response even when sv_paks is empty.
 	// Send the actual module and referenced pak checksums for server validation.
 	if (!fs_numServerPaks) {
@@ -4200,6 +4200,9 @@ static void FS_Q3APureChecksums(char* info, int size) {
 	// Protocol 68 identifies these archives by their stock VM entry paths.
 	cgame = FS_Q3AModuleArchive("vm/cgame.qvm");
 	ui = FS_Q3AModuleArchive("vm/ui.qvm");
+	if (!cgame || !ui) {
+		return qfalse;
+	}
 	Com_sprintf(info, size, "%i %i @ ", cgame->pure_checksum, ui->pure_checksum);
 
 	for (search = fs_searchpaths; search; search = search->next) {
@@ -4222,19 +4225,20 @@ static void FS_Q3APureChecksums(char* info, int size) {
 		// Leave room for "cp <serverId>" and the final folded checksum.
 		if (count == ARRAY_LEN(checksums) || strlen(info) + strlen(token) + 32 >= MAX_INFO_VALUE) {
 			Com_Error(ERR_DROP, "Q3A pure server: too many referenced PK3 checksums");
-			return;
+			return qfalse;
 		}
 		checksums[count++] = pak->pure_checksum;
 		checksum ^= pak->pure_checksum;
 		Q_strcat(info, size, token);
 	}
 	if (!count) {
-		Com_Error(ERR_DROP, "Q3A pure server: no referenced game PK3s");
-		return;
+		info[0] = '\0';
+		return qfalse;
 	}
 	Q_strcat(info, size, va("%i ", checksum ^ count));
 	Com_DPrintf("Q3A pure: cgame archive %s, UI archive %s, %d game PK3s\n",
 	            cgame->pakBasename, ui->pakBasename, count);
+	return qtrue;
 }
 
 const char* FS_ReferencedPakPureChecksums(void) {
