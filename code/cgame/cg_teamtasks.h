@@ -229,6 +229,19 @@ void CG_TeamTaskStoreAllyDeathPosition(int clientNum, vec3_t coord);
 void CG_TeamTaskUnpack(int packed, int senderClientID, int* toClient, int* templateID, int* x, int* y, int* z);
 qboolean CG_TeamTaskFilterIsNameMuted(const char* name);
 void CG_TeamTaskFilterLoadFile(const char* filename);
+void QDECL CG_PrintOnce(const char* msg, ...);
+const char* CG_LoadLine(const char* ptr, char* out, int outSize);
+void CG_StringMakeEscapeCharRAW(const char* in, char* out, int max);
+qboolean CG_IsClientFreeFloat(void);
+qboolean CG_GetDeadInFreeze(int clientNum);
+int CG_CrosshairTarget(vec3_t itemPos);
+qhandle_t CG_GetTeamTaskShaderByType(int taskType);
+void CG_GetTeamTaskMarkerShaderAndColor(int markType, qhandle_t* shader, vec4_t color, qboolean useMarkerShader,
+                                        int clientNum, qboolean isPickup, qhandle_t* worldSpriteShaderOut);
+void CG_DrawRotatedPic(float x, float y, float w, float h, qhandle_t shader, float angle, const vec4_t color);
+void CG_OSPDrawStringNew(float x, float y, const char* string, const vec4_t setColor,
+                         vec4_t shadowColor, float charWidth, float charHeight, int maxWidth,
+                         int flags, int fontIndex, vec4_t background, vec4_t border, vec4_t borderColor);
 qhandle_t CG_GetPickupShader(void);
 teamTaskCommand_t* CG_GetTeamTaskCommandByName(const char* name);
 void CG_Q3AReceiveTeamTask(int clientNum, int packed);
