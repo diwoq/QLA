@@ -478,6 +478,10 @@ typedef struct {
     animation_t animations[MAX_TOTALANIMATIONS];
 
     sfxHandle_t sounds[MAX_CUSTOM_SOUNDS];
+#ifdef CGAME_Q3A
+    char originalHeadModel[MAX_QPATH];
+    int q3aTeamTaskPacked;
+#endif
 } clientInfo_t;
 
 typedef struct weaponInfo_s {
@@ -573,6 +577,10 @@ typedef struct teamStatsRow_s {
 } teamStatsRow_t;
 
 #define MAX_PREDICTED_EVENTS 16
+
+#ifdef CGAME_Q3A
+#include "cg_teamtasks.h"
+#endif
 
 typedef struct {
     int clientFrame;
@@ -882,6 +890,10 @@ typedef struct {
 
     vec3_t flagOrigin[3];
 
+#ifdef CGAME_Q3A
+    cgs_teamMarkers_t teamMarkers;
+    qboolean ttwheelMarkActive;
+#endif
 } cg_t;
 
 typedef enum {
@@ -1391,6 +1403,83 @@ typedef struct {
 
     qhandle_t duelPlateReady[2], duelPlateNotReady[2], duelPlateLeads[2], duelPlateTied[2], duelPlateTrails[2];
 
+#ifdef CGAME_Q3A
+    qhandle_t teamTasksAttack;
+    qhandle_t teamTasksDefence;
+    qhandle_t teamTasksWatch;
+    qhandle_t teamTasksDead;
+    qhandle_t teamTasksYes;
+    qhandle_t teamTasksNo;
+    qhandle_t teamTasksThanks;
+    qhandle_t teamTasksLocation;
+    qhandle_t teamTasksTarget;
+    qhandle_t teamTasksRedarmor;
+    qhandle_t teamTasksMegahealth;
+    qhandle_t teamTasksQuad;
+    qhandle_t teamTasksRegen;
+    qhandle_t teamTasksBattlesuit;
+    qhandle_t teamTasksHaste;
+    qhandle_t teamTasksYellowarmor;
+    qhandle_t teamTasksHealth;
+    qhandle_t teamTasksMedic;
+    qhandle_t teamTasksWarning;
+    qhandle_t teamTasksFlag;
+    qhandle_t teamTasksFlagcarrier;
+    qhandle_t teamTasksRedarmorPickup;
+    qhandle_t teamTasksMegahealthPickup;
+    qhandle_t teamTasksYellowarmorPickup;
+    qhandle_t teamTasksYesSprite;
+    qhandle_t teamTasksNoSprite;
+    qhandle_t teamTasksThanksSprite;
+    qhandle_t teamTasksLocationSprite;
+    qhandle_t teamTasksMedicSprite;
+    qhandle_t teamTasksWarningSprite;
+    qhandle_t teamTasksFlagcarrierSprite;
+    qhandle_t teamTasksRedarmorPickupSprite;
+    qhandle_t teamTasksMegahealthPickupSprite;
+    qhandle_t teamTasksYellowarmorPickupSprite;
+    qhandle_t teamTasksAttack_marker;
+    qhandle_t teamTasksDefence_marker;
+    qhandle_t teamTasksWatch_marker;
+    qhandle_t teamTasksDead_marker;
+    qhandle_t teamTasksYes_marker;
+    qhandle_t teamTasksNo_marker;
+    qhandle_t teamTasksThanks_marker;
+    qhandle_t teamTasksLocation_marker;
+    qhandle_t teamTasksTarget_marker;
+    qhandle_t teamTasksRedarmor_marker;
+    qhandle_t teamTasksMegahealth_marker;
+    qhandle_t teamTasksQuad_marker;
+    qhandle_t teamTasksRegen_marker;
+    qhandle_t teamTasksBattlesuit_marker;
+    qhandle_t teamTasksHaste_marker;
+    qhandle_t teamTasksYellowarmor_marker;
+    qhandle_t teamTasksHealth_marker;
+    qhandle_t teamTasksMedic_marker;
+    qhandle_t teamTasksWarning_marker;
+    qhandle_t teamTasksFrozen_marker;
+    qhandle_t teamTasksFlag_marker;
+    qhandle_t teamTasksFlagcarrier_marker;
+    qhandle_t teamTasksRedarmorPickup_marker;
+    qhandle_t teamTasksMegahealthPickup_marker;
+    qhandle_t teamTasksYellowarmorPickup_marker;
+    qhandle_t teamTasksCircle;
+    qhandle_t teamTasksSmart;
+    qhandle_t teamTasksWheelbg;
+    qhandle_t teamTasksPointing;
+    qhandle_t teamTasksUnknown;
+    qhandle_t teamTasksPickupEmpty;
+    qhandle_t frozenFoeTagShader;
+    sfxHandle_t pingSimpleSound;
+    sfxHandle_t pingSimpleSoundNew;
+    sfxHandle_t pingAcceptSound;
+    sfxHandle_t pingAcceptSoundNew;
+    sfxHandle_t pingDenySound;
+    sfxHandle_t pingDenySoundNew;
+    sfxHandle_t pingPickupSound;
+    sfxHandle_t pingDeathSound;
+    sfxHandle_t pingAttentionSound;
+#endif
 } cgMedia_t;
 
 typedef struct {
@@ -1548,6 +1637,11 @@ typedef struct {
     int freecam;
     int allReadyTime;
     int roundStartTime;
+#ifdef CGAME_Q3A
+    vec4_t beRedTeamColor;
+    vec4_t beBlueTeamColor;
+    int beMyTeam;
+#endif
 } cgs_t;
 
 extern cgs_t cgs;
@@ -2493,6 +2587,7 @@ void CG_DrawSplitCrosshairs(qboolean second, int other);
 qboolean trap_GetUserCmd(int cmdNumber, usercmd_t* ucmd);
 
 void trap_SetUserCmdValue(int stateValue, int weaponPrimary, float sensitivityScale, int fov);
+void trap_GetMouseGrab(float* yaw, float* pitch);
 
 void testPrintInt(char* string, int i);
 void testPrintFloat(char* string, float f);

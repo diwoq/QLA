@@ -104,6 +104,9 @@ typedef struct {
     int cgameUserCmdWeaponPrimary;
     int cgameUserCmdFov;
     qboolean cgameReleaseMoveUp;
+    qboolean cgameGrabMouse;
+    float grabYaw;
+    float grabPitch;
     float cgameSensitivity;
 
     usercmd_t cmds[CMD_BACKUP];

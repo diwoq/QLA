@@ -1198,8 +1198,16 @@ int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPl
     CG_Q3ARequestScoreStats();
 #endif
 
+#ifdef CGAME_Q3A
+    CG_TeamTaskUpdateFrame();
+#endif
     trap_SetUserCmdValue(cg.weaponSelect, cg.weaponPrimaryQueued,
-                         cg.zoomSensitivity, cg.fovTarget);
+#ifdef CGAME_Q3A
+                         CG_Q3ATeamTaskGrabMouse() ? 1.0f : cg.zoomSensitivity,
+#else
+                         cg.zoomSensitivity,
+#endif
+                         cg.fovTarget);
 
     cg.clientFrame++;
 
@@ -1304,7 +1312,7 @@ int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPl
         CG_Printf("cg.clientFrame:%i\n", cg.clientFrame);
     }
 #ifdef CGAME_Q3A
-    return CG_Q3AAutoHop();
+    return CG_Q3AAutoHop() | (CG_Q3ATeamTaskGrabMouse() ? CG_FRAME_GRAB_MOUSE : 0);
 #else
     return 0;
 #endif

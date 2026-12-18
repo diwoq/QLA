@@ -1106,6 +1106,28 @@ static consoleCommand_t commands[] = {
     {"clientmute", CG_ClientMute_f},
     {"split", CG_Split_f},
     {"splitnext", CG_SplitNext_f},
+#ifdef CGAME_Q3A
+    {"tAttack", CG_TeamTaskMarkOffense},
+    {"tDefence", CG_TeamTaskMarkDefence},
+    {"tWatch", CG_TeamTaskMarkWatch},
+    {"tYes", CG_TeamTaskMarkYes},
+    {"tNo", CG_TeamTaskMarkNo},
+    {"tThanks", CG_TeamTaskMarkThanks},
+    {"tMedic", CG_TeamTaskMarkMedic},
+    {"tLocation", CG_TeamTaskMarkLocation},
+    {"tHere", CG_TeamTaskMarkHere},
+    {"tWarn", CG_TeamTaskMarkWarn},
+    {"tPickup", CG_TeamTaskMarkPickup},
+    {"tShowDead", CG_TeamTaskMarkShowDead},
+    {"tSmart", CG_TeamTaskMarkSend},
+    {"+ttwheel", CG_SelwheelMarkStart},
+    {"-ttwheel", CG_SelwheelMarkStop},
+    {"ttwheelclose", CG_SelwheelMarkClose},
+    {"mutetasks", CG_MuteTasks_f},
+    {"unmutetasks", CG_UnMuteTasks_f},
+    {"teamTaskHelp", CG_TeamTaskHelp_f},
+    {"teamTaskClients", CG_TeamTaskClients_f},
+#endif
 };
 
 qboolean CG_ConsoleCommand(void) {

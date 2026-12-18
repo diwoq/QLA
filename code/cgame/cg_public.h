@@ -184,11 +184,13 @@ typedef enum {
     CG_MATCH_ALERT,
     CG_R_PREFETCHSKIN,
     CG_STREAMER_PUBLISH,
-    CG_CVAR_GENERATION
+    CG_CVAR_GENERATION,
+    CG_GETMOUSEGRAB
 } cgameImport_t;
 
 // Q3A frame result for the next input sample. Legacy modules return zero.
 #define CG_FRAME_RELEASE_MOVEUP 1
+#define CG_FRAME_GRAB_MOUSE 2
 
 typedef enum {
     CG_INIT,
@@ -199,7 +201,7 @@ typedef enum {
 
     CG_CONSOLE_COMMAND,
 
-    CG_DRAW_ACTIVE_FRAME, // Returns CG_FRAME_RELEASE_MOVEUP or zero.
+    CG_DRAW_ACTIVE_FRAME, // Returns CG_FRAME_RELEASE_MOVEUP, CG_FRAME_GRAB_MOUSE, or both.
 
     CG_CROSSHAIR_PLAYER,
 

@@ -341,6 +341,9 @@ void CL_ShutdownCGame(void) {
         return;
     }
     cl.cgameReleaseMoveUp = qfalse;
+    cl.cgameGrabMouse = qfalse;
+    cl.grabYaw = 0.0f;
+    cl.grabPitch = 0.0f;
     VM_Call(cgvm, CG_SHUTDOWN);
     VM_Free(cgvm);
     cgvm = NULL;
@@ -826,6 +829,21 @@ static intptr_t CL_CgameSystemCallsInner(intptr_t* args) {
         case CG_R_INPVS:
             return re.inPVS(VMA(1), VMA(2));
 
+        case CG_GETMOUSEGRAB: {
+            float* yaw = (float*)VMA(1);
+            float* pitch = (float*)VMA(2);
+
+            if (yaw) {
+                *yaw = cl.grabYaw;
+            }
+            if (pitch) {
+                *pitch = cl.grabPitch;
+            }
+            cl.grabYaw = 0.0f;
+            cl.grabPitch = 0.0f;
+            return 0;
+        }
+
         default:
             assert(0);
             Com_Error(ERR_DROP, "Bad cgame system trap: %ld", (long int)args[0]);
@@ -908,7 +926,8 @@ qboolean CL_GameCommand(void) {
 void CL_CGameRendering(stereoFrame_t stereo) {
     intptr_t result = VM_Call(cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, stereo, clc.demoplaying,
                               (int)(cl.serverTimeFraction * 1000.0f));
-    cl.cgameReleaseMoveUp = (result == CG_FRAME_RELEASE_MOVEUP && CL_UsesQ3A());
+    cl.cgameReleaseMoveUp = ((result & CG_FRAME_RELEASE_MOVEUP) && CL_UsesQ3A()) ? qtrue : qfalse;
+    cl.cgameGrabMouse = (result & CG_FRAME_GRAB_MOUSE) ? qtrue : qfalse;
     VM_Debug(0);
 }
 

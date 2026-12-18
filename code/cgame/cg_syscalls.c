@@ -416,6 +416,10 @@ void trap_SetUserCmdValue(int stateValue, int weaponPrimary, float sensitivitySc
     syscall(CG_SETUSERCMDVALUE, stateValue, weaponPrimary, PASSFLOAT(sensitivityScale), fov);
 }
 
+void trap_GetMouseGrab(float* yaw, float* pitch) {
+    syscall(CG_GETMOUSEGRAB, yaw, pitch);
+}
+
 void testPrintInt(char* string, int i) {
     syscall(CG_TESTPRINTINT, string, i);
 }

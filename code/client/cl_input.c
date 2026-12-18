@@ -656,7 +656,10 @@ void CL_MouseMove(usercmd_t* cmd) {
         }
     }
 
-    sensitivity *= cl.cgameSensitivity;
+    // Wheel grab keeps the real look speed and skips zoom scale. The view stays put.
+    if (!cl.cgameGrabMouse) {
+        sensitivity *= cl.cgameSensitivity;
+    }
 
     if (debug) {
         fprintf(mouseAccelLog, "\n");
@@ -664,6 +667,25 @@ void CL_MouseMove(usercmd_t* cmd) {
 
     mx *= sensitivity;
     my *= sensitivity;
+
+    if (cl.cgameGrabMouse) {
+        float yawAngle = m_yaw->value;
+        float pitchAngle = m_pitch->value;
+
+        if (m_cpi->value != 0.0f) {
+            yawAngle *= 1.0f / 0.022f;
+            pitchAngle *= 1.0f / 0.022f;
+        }
+        // Same signed deltas the view would have taken. Strafe still slides.
+        // m_filter is left alone so the view does not catch up after release.
+        if (in_strafe.active) {
+            cmd->rightmove = ClampChar(cmd->rightmove + m_side->value * mx);
+        } else {
+            cl.grabYaw -= yawAngle * mx;
+        }
+        cl.grabPitch += pitchAngle * my;
+        return;
+    }
 
     if (mx == 0.0f && my == 0.0f && !m_filter->integer) {
         return;

@@ -4628,6 +4628,12 @@ static void CG_Draw2D(stereoFrame_t stereoFrame) {
 		CG_DrawVersion();
 	}
 
+#ifdef CGAME_Q3A
+	CG_DrawTeamTaskMarks();
+	CG_DrawTeamTaskSentMarks();
+	CG_UpdateAndDrawSelwheelMark();
+	CG_DrawSelwheelIcons();
+#endif
 	CG_HudEdit_Draw();
 }
 
@@ -4662,6 +4668,12 @@ void CG_DrawActive(stereoFrame_t stereoView) {
 		CG_DrawCrosshair3D();
 
 	trap_R_BeginBloomScene();
+#ifdef CGAME_Q3A
+	CG_DrawTeamTaskBorderHudMarkers();
+	CG_AddTeamTaskOverheadSprites();
+	if (cg.ttwheelMarkActive && (cg_teamTaskWheel.integer & 8))
+		CG_DrawSelwheelPointers();
+#endif
 	if (!CG_SplitRender()) {
 		trap_R_RenderScene(&cg.refdef);
 	}

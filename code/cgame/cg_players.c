@@ -880,7 +880,17 @@ static qboolean CG_BuildClientInfo(int clientNum, const char* configstring, clie
 #ifdef CGAME_Q3A
     CG_Q3AParseTeam(&newInfo, configstring);
 #endif
+#ifdef CGAME_Q3A
+    Q_strncpyz(newInfo.originalHeadModel, Info_ValueForKey(configstring, "hmodel"), sizeof(newInfo.originalHeadModel));
+    newInfo.q3aTeamTaskPacked = atoi(Info_ValueForKey(configstring, "tt"));
+    if (newInfo.q3aTeamTaskPacked >= 0 && newInfo.q3aTeamTaskPacked <= 7) {
+        newInfo.teamTask = newInfo.q3aTeamTaskPacked;
+    } else {
+        newInfo.teamTask = cgs.clientinfo[clientNum].teamTask;
+    }
+#else
     newInfo.teamTask = atoi(Info_ValueForKey(configstring, "tt"));
+#endif
     newInfo.teamLeader = atoi(Info_ValueForKey(configstring, "tl"));
     newInfo.ready = (Info_ValueForKey(configstring, "rp")[0] != '0') ? qtrue : qfalse;
     newInfo.privileges = atoi(Info_ValueForKey(configstring, "p"));
@@ -1004,6 +1014,23 @@ void CG_NewClientInfo(int clientNum) {
         CG_SetEndScoreboardMenu();
     }
 
+#ifdef CGAME_Q3A
+    /* tt is not in tinfo. Replacing clientinfo here zeroes health and the overlay draws dead.
+       Same early-out as OSP: a valid player whose only change is tt keeps the old record. */
+    if (ci->infoValid && newInfo.q3aTeamTaskPacked != ci->q3aTeamTaskPacked) {
+        ci->teamTask = newInfo.teamTask;
+        ci->q3aTeamTaskPacked = newInfo.q3aTeamTaskPacked;
+        Q_strncpyz(ci->originalHeadModel, newInfo.originalHeadModel, sizeof(ci->originalHeadModel));
+        Q_strncpyz(ci->name, newInfo.name, sizeof(ci->name));
+        ci->team = newInfo.team;
+        CG_Q3AReceiveTeamTask(clientNum, newInfo.q3aTeamTaskPacked);
+        if (clientNum == cg.clientNum) {
+            cg.teamMarkers.supportedServer = strstr(configstring, "\\tt\\") != NULL;
+        }
+        return;
+    }
+#endif
+
     if (!CG_ScanForExistingClientInfo(&newInfo)) {
         lowMemory = trap_MemoryRemaining() < 4000000;
 
@@ -1019,6 +1046,18 @@ void CG_NewClientInfo(int clientNum) {
     }
 
     newInfo.infoValid = qtrue;
+#ifdef CGAME_Q3A
+    if (newInfo.q3aTeamTaskPacked != ci->q3aTeamTaskPacked) {
+        Q_strncpyz(ci->originalHeadModel, newInfo.originalHeadModel, sizeof(ci->originalHeadModel));
+        Q_strncpyz(ci->name, newInfo.name, sizeof(ci->name));
+        ci->team = newInfo.team;
+        ci->infoValid = qtrue;
+        CG_Q3AReceiveTeamTask(clientNum, newInfo.q3aTeamTaskPacked);
+    }
+    if (clientNum == cg.clientNum) {
+        cg.teamMarkers.supportedServer = strstr(configstring, "\\tt\\") != NULL;
+    }
+#endif
     *ci = newInfo;
 
     if (clientNum == cg.clientNum) {

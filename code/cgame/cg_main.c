@@ -624,6 +624,27 @@ vmCvar_t cg_q3aMaxPackets;
 vmCvar_t cg_q3aTimeNudge;
 vmCvar_t cg_freezeGetDstatus;
 vmCvar_t cg_smoothClients;
+vmCvar_t cg_teamTask;
+vmCvar_t cg_teamTaskMarkTime;
+vmCvar_t cg_teamTaskScale;
+vmCvar_t cg_teamTaskOpaque;
+vmCvar_t cg_teamTaskFade;
+vmCvar_t cg_teamTaskFadeRadius;
+vmCvar_t cg_teamTaskWheel;
+vmCvar_t cg_teamTaskWheelSet;
+vmCvar_t cg_teamTaskWheelSensitivity;
+vmCvar_t cg_teamTaskWheelScale;
+vmCvar_t cg_teamTaskThemeColor;
+vmCvar_t cg_teamTaskSmartDefault;
+vmCvar_t cg_teamTaskHudMarkerMaxDist;
+vmCvar_t cg_teamTaskHudMarkerSize;
+vmCvar_t cg_teamTaskHudMarkerMaxScale;
+vmCvar_t cg_teamTaskHudMarkerMinScale;
+vmCvar_t cg_teamTaskIconMinSize;
+vmCvar_t cg_teamTaskNewSounds;
+vmCvar_t cg_teamTaskSentPos;
+vmCvar_t sensitivity;
+vmCvar_t m_pitch;
 #endif
 
 static cvarTable_t cvarTable[] = {
@@ -635,6 +656,27 @@ static cvarTable_t cvarTable[] = {
     {&cg_q3aTimeNudge, "cl_timeNudge", "0", 0},
     {&cg_freezeGetDstatus, "cg_freezeGetDstatus", "0", CVAR_ARCHIVE},
     {&cg_smoothClients, "cg_smoothClients", "0", CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
+    {&cg_teamTask, "cg_teamTask", "31", CVAR_ARCHIVE},
+    {&cg_teamTaskMarkTime, "cg_teamTaskMarkTime", "5000", CVAR_ARCHIVE},
+    {&cg_teamTaskScale, "cg_teamTaskScale", "1.0", CVAR_ARCHIVE},
+    {&cg_teamTaskOpaque, "cg_teamTaskOpaque", "0.7", CVAR_ARCHIVE},
+    {&cg_teamTaskFade, "cg_teamTaskFade", "0.5", CVAR_ARCHIVE},
+    {&cg_teamTaskFadeRadius, "cg_teamTaskFadeRadius", "128", CVAR_ARCHIVE},
+    {&cg_teamTaskWheel, "cg_teamTaskWheel", "12", CVAR_ARCHIVE},
+    {&cg_teamTaskWheelSet, "cg_teamTaskWheelSet", "defence here medic smart yes no warn pickup thanks", CVAR_ARCHIVE},
+    {&cg_teamTaskWheelSensitivity, "cg_teamTaskWheelSensitivity", "3.0", CVAR_ARCHIVE},
+    {&cg_teamTaskWheelScale, "cg_teamTaskWheelScale", "1.0", CVAR_ARCHIVE},
+    {&cg_teamTaskThemeColor, "cg_teamTaskThemeColor", "Red", CVAR_ARCHIVE},
+    {&cg_teamTaskSmartDefault, "cg_teamTaskSmartDefault", "attack", CVAR_ARCHIVE},
+    {&cg_teamTaskHudMarkerMaxDist, "cg_teamTaskHudMarkerMaxDist", "0", CVAR_ARCHIVE},
+    {&cg_teamTaskHudMarkerSize, "cg_teamTaskHudMarkerSize", "1", CVAR_ARCHIVE},
+    {&cg_teamTaskHudMarkerMaxScale, "cg_teamTaskHudMarkerMaxScale", "1", CVAR_ARCHIVE},
+    {&cg_teamTaskHudMarkerMinScale, "cg_teamTaskHudMarkerMinScale", "0.3", CVAR_ARCHIVE},
+    {&cg_teamTaskIconMinSize, "cg_teamTaskIconMinSize", "3", CVAR_ARCHIVE},
+    {&cg_teamTaskNewSounds, "cg_teamTaskNewSounds", "1", CVAR_ARCHIVE},
+    {&cg_teamTaskSentPos, "cg_teamTaskSentPos", "320 20", CVAR_ARCHIVE},
+    {&sensitivity, "sensitivity", "5", 0},
+    {&m_pitch, "m_pitch", "0.022", 0},
 #endif
     {&cg_autoswitch, "cg_autoswitch", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_drawGun, "cg_drawGun", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "3"},
@@ -1855,6 +1897,9 @@ static void CG_RegisterSounds(void) {
     cgs.media.hgrenb1aSound = trap_S_RegisterSound("sound/weapons/grenade/hgrenb1a.ogg", qfalse);
     cgs.media.hgrenb2aSound = trap_S_RegisterSound("sound/weapons/grenade/hgrenb2a.ogg", qfalse);
     cgs.media.timPumpSound = trap_S_RegisterSound("sound/misc/tim_pump.ogg", qfalse);
+#ifdef CGAME_Q3A
+    CG_Q3ARegisterTeamTaskSounds();
+#endif
 }
 
 static void CG_RegisterGraphics(void) {
@@ -2397,6 +2442,9 @@ static void CG_RegisterGraphics(void) {
     trap_R_RegisterModel("models/players/janet/upper.md3");
     trap_R_RegisterModel("models/players/janet/head.md3");
 
+#ifdef CGAME_Q3A
+    CG_Q3ARegisterTeamTaskMedia();
+#endif
     CG_ClearParticles();
 }
 
@@ -3785,6 +3833,9 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
     cg.speedBarColor2[2] = 0.0f; cg.speedBarColor2[3] = 1.0f;
 
     CG_RegisterCvars();
+#ifdef CGAME_Q3A
+    CG_Q3ATeamTasksInit();
+#endif
     CG_InitColorWheel();
 
     trap_Cvar_Set("ui_mainmenu", "0");
@@ -3885,6 +3936,9 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
 
     trap_S_ClearLoopingSounds(qtrue);
 
+#ifdef CGAME_Q3A
+    CG_NotifyTeamTaskServerSupportOnMapLoad();
+#endif
     cg.showJoinMenu = qtrue;
 }
 

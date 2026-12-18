@@ -1054,6 +1054,25 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
                 }
                 item = &bg_itemlist[index];
 
+#ifdef CGAME_Q3A
+                if (es->number == cg.clientNum && item->classname && cg_teamTask.integer &&
+                    CG_IS_LOCAL_CLIENT_ON_SCREEN()) {
+                    int markType = 0;
+
+                    if (!Q_stricmp(item->classname, "item_health_mega")) {
+                        markType = OSPTASK_MEGAHEALTH;
+                    } else if (!Q_stricmp(item->classname, "item_armor_body")) {
+                        markType = OSPTASK_REDARMOR;
+                    } else if (!Q_stricmp(item->classname, "item_armor_combat")) {
+                        markType = OSPTASK_YELLOWARMOR;
+                    }
+                    if (markType) {
+                        cg.teamMarkers.pickupItemType = markType;
+                        VectorCopy(cg.predictedPlayerState.origin, cg.teamMarkers.pickupItemPosition);
+                        cg.teamMarkers.pickupItemTime = cg.time;
+                    }
+                }
+#endif
                 if (item->giType == IT_POWERUP || item->giType == IT_TEAM) {
                     trap_S_StartSound(NULL, es->number, CHAN_AUTO, cgs.media.n_healthSound);
                 } else {
@@ -1719,6 +1738,11 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
                     CG_DamagePlumKill();
                 }
             }
+#ifdef CGAME_Q3A
+            if (es->otherEntityNum == cg.clientNum) {
+                CG_HandlePlayerDeathTeamTask(es->otherEntityNum, isQ3AThaw);
+            }
+#endif
             CG_Obituary(es, isQ3AThaw ? MOD_THAW : es->eventParm, isQ3AThaw);
             break;
         }
