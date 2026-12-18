@@ -24,6 +24,15 @@ perfectly good reason to build it.
 
 ## How to contribute
 
+> [!TIP]
+> If your changes affect the engine or mod and aren't specific to
+> Quake III Arena support, consider contributing them directly to
+> [Quake Zero](https://github.com/foressssst/ioquakezero).
+> QLA regularly pulls updates from Quake Zero, so your changes
+> can benefit both projects.
+>
+> Quake III Arena-specific features and fixes are welcome here in QLA.
+
 Fork the repository, make your changes and open a pull request.
 A short description of what you've made is enough. Screenshots
 and videos are always appreciated for visual changes.
