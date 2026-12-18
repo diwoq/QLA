@@ -32,4 +32,4 @@ If `qlaconfig.cfg` is missing, QLA copies `qzconfig.cfg` from the same folder on
 
 QLA stores settings in `baseq3/qlaconfig.cfg` and `baseq3/repconfig.cfg` under the game directory. To use a separate profile, add `+set fs_homepath "path"` to the launch command.
 
-QLA loads the Quake III Arena archives only for protocols 68 and 71. Server downloads go to `q3a-downloads/` in your profile.
+QLA loads the Quake III Arena archives only for protocols 68 and 71. Downloaded maps keep their server PK3 names in your profile’s `q3a/` folder. Other packages stay in `q3a-downloads/`.

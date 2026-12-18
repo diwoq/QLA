@@ -2473,10 +2473,6 @@ void CL_BeginDownload(const char* localName, const char* remoteName) {
     CL_AddReliableCommand(va("download %s", remoteName), qfalse);
 }
 
-static void CL_Q3ADownloadPath(int checksum, char* path, int size) {
-    Com_sprintf(path, size, "%s/%08x.pk3", Q3A_DOWNLOAD_CACHE, (unsigned)checksum);
-}
-
 static void CL_Q3ADownloadTempName(void) {
     unsigned nonce;
     static unsigned serial;
@@ -2615,13 +2611,12 @@ void CL_CancelQ3ADownloads(void) {
 
 static void CL_StartQ3ADownload(qboolean allowHttp) {
     const q3aDownload_t* pak = &clc.q3aDownloads[clc.q3aDownloadIndex];
+    const char* localName = strrchr(pak->name, '/') + 1;
     int flags = Cvar_VariableIntegerValue("cl_q3aAllowDownload");
-    char path[MAX_OSPATH];
 
-    CL_Q3ADownloadPath(pak->checksum, path, sizeof(path));
     clc.downloadCount = clc.downloadSize = 0;
     clc.q3aDownloadCommand = 0;
-    Q_strncpyz(clc.downloadName, path, sizeof(clc.downloadName));
+    Q_strncpyz(clc.downloadName, localName, sizeof(clc.downloadName));
 #ifdef _WIN32
     if (allowHttp && CL_StartQ3AHttp(pak->name, flags)) {
         return;
@@ -2632,7 +2627,7 @@ static void CL_StartQ3ADownload(qboolean allowHttp) {
         return;
     }
     Com_Printf("Q3A server download: %s\n", pak->name);
-    CL_BeginDownload(path, pak->name);
+    CL_BeginDownload(localName, pak->name);
     CL_Q3ADownloadTempName();
     clc.q3aDownloadCommand = clc.reliableSequence;
 }

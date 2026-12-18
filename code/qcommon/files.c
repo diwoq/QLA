@@ -2182,8 +2182,7 @@ qboolean FS_Q3ACommitDownload(const char* tempName, const char* localName, int c
 	int i;
 	qboolean valid = qfalse;
 
-	if (Com_sprintf(tempPath, sizeof(tempPath), "%s/%s", fs_homepath->string, tempName) >= sizeof(tempPath) ||
-	    Com_sprintf(localPath, sizeof(localPath), "%s/%s", fs_homepath->string, localName) >= sizeof(localPath)) {
+	if (Com_sprintf(tempPath, sizeof(tempPath), "%s/%s", fs_homepath->string, tempName) >= sizeof(tempPath)) {
 		return qfalse;
 	}
 	pak = FS_LoadZipFile(tempPath, "");
@@ -2217,13 +2216,23 @@ qboolean FS_Q3ACommitDownload(const char* tempName, const char* localName, int c
 			}
 		}
 	}
-	FS_FreePak(pak);
-	if (!valid) {
-		return qfalse;
+	// Only BSP 46 map archives belong alongside the local Q3A maps.
+	if (valid && pak->q3aMaps) {
+		valid = Com_sprintf(localPath, sizeof(localPath), "%s/q3a/%s",
+		                    fs_homepath->string, localName) < sizeof(localPath);
+		if (valid && FS_FileInPathExists(localPath)) {
+			char stem[MAX_QPATH];
+			COM_StripExtension(localName, stem, sizeof(stem));
+			valid = Com_sprintf(localPath, sizeof(localPath), "%s/q3a/%s-%08x.pk3",
+			                    fs_homepath->string, stem, (unsigned)checksum) < sizeof(localPath);
+		}
+	} else if (valid) {
+		valid = Com_sprintf(localPath, sizeof(localPath), "%s/%s/%08x.pk3",
+		                    fs_homepath->string, Q3A_DOWNLOAD_CACHE, (unsigned)checksum) < sizeof(localPath);
 	}
-	// Target names include the expected checksum and are confined to the Q3A cache.
-	if (FS_FileInPathExists(localPath)) {
-		FS_Remove(localPath);
+	FS_FreePak(pak);
+	if (!valid || FS_FileInPathExists(localPath) || FS_CreatePath(localPath)) {
+		return qfalse;
 	}
 	return rename(tempPath, localPath) == 0;
 }
@@ -3415,6 +3424,9 @@ static long FS_ReadQ3APreview(const char* path, void** buffer) {
 	if (!fs_q3aPreviewsLoaded) {
 		fs_q3aPreviewsLoaded = qtrue;
 		FS_AddQ3APakDirectory(va("%s/q3a", fs_basepath->string), qfalse, qfalse);
+		if (FS_FilenameCompare(fs_basepath->string, fs_homepath->string)) {
+			FS_AddQ3APakDirectory(va("%s/q3a", fs_homepath->string), qfalse, qfalse);
+		}
 		FS_AddQ3APakDirectory(Cvar_VariableString("fs_q3aPakPath"), qtrue, qfalse);
 		FS_AddQ3APakDirectory(va("%s/%s", fs_homepath->string, Q3A_DOWNLOAD_CACHE), qfalse, qtrue);
 	}
@@ -3629,6 +3641,9 @@ static void FS_Startup(const char* gameName) {
 	if (fs_q3aSession) {
 		// Prepend in the original order: cache > explicit path > local Q3A.
 		FS_AddQ3APakDirectory(va("%s/q3a", fs_basepath->string), qfalse, qfalse);
+		if (FS_FilenameCompare(fs_basepath->string, fs_homepath->string)) {
+			FS_AddQ3APakDirectory(va("%s/q3a", fs_homepath->string), qfalse, qfalse);
+		}
 		FS_AddQ3APakDirectory(q3aPakPath->string, qtrue, qfalse);
 		FS_AddQ3APakDirectory(va("%s/%s", fs_homepath->string, Q3A_DOWNLOAD_CACHE), qfalse, qtrue);
 		FS_PrioritizeQ3APaks();
