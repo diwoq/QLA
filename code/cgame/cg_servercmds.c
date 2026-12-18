@@ -2362,6 +2362,12 @@ static void CG_ServerCommand(void) {
         return;
     }
 
+    if (!strcmp(cmd, "speekg") || !strcmp(cmd, "speekgen") || !strcmp(cmd, "speekoff") ||
+        !strcmp(cmd, "speeki")) {
+        CG_SpawnPeekServerCommand(cmd);
+        return;
+    }
+
     if (!strcmp(cmd, "screenshot")) {
         if (!cg.demoPlayback) {
             trap_SendConsoleCommand(va("screenshotncJPEG \"%s\"\n", CG_Argv(1)));

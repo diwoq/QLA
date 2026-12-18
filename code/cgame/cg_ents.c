@@ -749,6 +749,10 @@ static void CG_Item(centity_t* cent) {
     }
 
     ent.hModel = cg_items[es->modelindex].models[0];
+    if (cg_flagStyle.integer == 2 && item->giType == IT_TEAM &&
+        (item->giTag == PW_REDFLAG || item->giTag == PW_BLUEFLAG || item->giTag == PW_NEUTRALFLAG)) {
+        ent.hModel = cg_items[es->modelindex].models[1];
+    }
 
     VectorCopy(cent->lerpOrigin, ent.origin);
     VectorCopy(cent->lerpOrigin, ent.oldorigin);
@@ -983,7 +987,7 @@ static void CG_Missile(centity_t* cent) {
         ent.reType = RT_SPRITE;
         ent.radius = 16;
         ent.rotation = 0;
-        ent.customShader = cgs.media.plasmaBallShader;
+        ent.customShader = cg_plasmaStyle.integer == 3 ? cgs.media.plasmaSquareShader : cgs.media.plasmaBallShader;
         trap_R_AddRefEntityToScene(&ent);
         return;
     }
@@ -996,6 +1000,10 @@ static void CG_Missile(centity_t* cent) {
         if (s1->generic1 == TEAM_BLUE) {
             ent.hModel = cgs.media.blueProxMine;
         }
+    }
+
+    if (s1->weapon == WP_ROCKET_LAUNCHER && cg_rocketStyle.integer == 3) {
+        ent.customSkin = cgs.media.rocketSquareSkin;
     }
 
     if (s1->weapon == WP_GRENADE_LAUNCHER) {

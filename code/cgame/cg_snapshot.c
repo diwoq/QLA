@@ -72,6 +72,8 @@ void CG_DemoRewind(int snapshotNum, int serverCommandSequence) {
 
     memset(&cg, 0, sizeof(cg));
     memset(cg_entities, 0, sizeof(cg_entities));
+    cg.demoPlayback = qtrue;
+    cg.seeking = qtrue;
     cg.clientNum = clientNum;
     cg.race.nextCheckpointEnt = -1;
     cg.race.nextNextCheckpointEnt = -1;

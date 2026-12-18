@@ -607,6 +607,17 @@ char* Sys_ParseProtocolUri(const char* uri) {
 #endif
 #endif
 
+static qboolean Sys_PathAbsolute(const char* path) {
+#ifdef _WIN32
+    if (path[0] && path[1] == ':') {
+        return qtrue;
+    }
+    return (qboolean)(path[0] == '\\' || path[0] == '/');
+#else
+    return (qboolean)(path[0] == '/');
+#endif
+}
+
 static const char* Sys_LayoutRoot(const char* dir) {
     static char root[MAX_OSPATH];
     char copy[MAX_OSPATH];
@@ -733,7 +744,11 @@ int main(int argc, char** argv) {
                 name = p + 1;
         }
         Q_strncpyz(binaryName, name, sizeof(binaryName));
-        Q_strncpyz(path, argv[0], sizeof(path));
+        if (Sys_PathAbsolute(argv[0])) {
+            Q_strncpyz(path, argv[0], sizeof(path));
+        } else {
+            Com_sprintf(path, sizeof(path), "%s%c%s", Sys_Cwd(), PATH_SEP, argv[0]);
+        }
         Sys_SetBinaryPath(Sys_Dirname(path));
     }
     Sys_SetDefaultInstallPath(Sys_LayoutRoot(DEFAULT_BASEDIR));

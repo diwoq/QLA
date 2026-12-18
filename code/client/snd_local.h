@@ -139,6 +139,12 @@ typedef struct
     void (*SetMute)(qboolean mute);
 } soundInterface_t;
 
+extern cvar_t* s_device;
+
+int SND_PlaybackDevice(int index, char* name, int size);
+
+void SND_DeviceList_f(void);
+
 void SNDDMA_Mute(qboolean mute);
 
 qboolean SNDDMA_Init(void);
@@ -211,4 +217,5 @@ void S_FreeOldestSound(void);
 qboolean S_Base_Init(soundInterface_t* si);
 void S_Base_KeepSounds(void);
 qboolean S_Base_ReopenDevice(void);
+qboolean S_Base_Started(void);
 void S_Base_ClearBackgroundLoop(void);

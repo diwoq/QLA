@@ -277,6 +277,8 @@ vmCvar_t cg_autoHop;
 vmCvar_t cg_predictLocalRailshots;
 vmCvar_t cg_bob;
 vmCvar_t cg_fallKick;
+vmCvar_t cg_smoothStep;
+vmCvar_t cg_smoothDucking;
 vmCvar_t cg_bubbleTrail;
 vmCvar_t cg_buzzerSound;
 vmCvar_t cg_crosshairBrightness;
@@ -357,6 +359,16 @@ vmCvar_t cg_impactSparksSize;
 vmCvar_t cg_impactSparksVelocity;
 vmCvar_t cg_itemFx;
 vmCvar_t cg_itemTimers;
+vmCvar_t cg_spawnPeek;
+vmCvar_t cg_spawnPeekSpawns;
+vmCvar_t cg_spawnPeekItems;
+vmCvar_t cg_spawnPeekScale;
+vmCvar_t cg_spawnPeekThroughWalls;
+vmCvar_t cg_spawnPeekSelf;
+vmCvar_t cg_spawnPeekPanel;
+vmCvar_t cg_spawnPeekHeat;
+vmCvar_t cg_spawnPeekSim;
+vmCvar_t cg_spawnPeekWeighted;
 vmCvar_t cg_killBeep;
 vmCvar_t cg_levelTimerDirection;
 vmCvar_t cg_lightningImpact;
@@ -792,6 +804,8 @@ static cvarTable_t cvarTable[] = {
     {&cg_predictLocalRailshots, "cg_predictLocalRailshots", "1", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_bob, "cg_bob", "0.25", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0.0", "1.0"},
     {&cg_fallKick, "cg_fallKick", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_smoothStep, "cg_smoothStep", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_smoothDucking, "cg_smoothDucking", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_bubbleTrail, "cg_bubbleTrail", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_buzzerSound, "cg_buzzerSound", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_crosshairBrightness, "cg_crosshairBrightness", "1.0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0.0", "1.0"},
@@ -874,6 +888,16 @@ static cvarTable_t cvarTable[] = {
     {&cg_impactSparksVelocity, "cg_impactSparksVelocity", "128", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "-128", "128"},
     {&cg_itemFx, "cg_itemFx", "7", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "7"},
     {&cg_itemTimers, "cg_itemTimers", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_spawnPeek, "cg_spawnPeek", "0", 0, "0", "1"},
+    {&cg_spawnPeekSpawns, "cg_spawnPeekSpawns", "1", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_spawnPeekItems, "cg_spawnPeekItems", "1", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_spawnPeekScale, "cg_spawnPeekScale", "1.0", CVAR_USERSAVE | CVAR_ARCHIVE, "0.5", "4.0"},
+    {&cg_spawnPeekThroughWalls, "cg_spawnPeekThroughWalls", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_spawnPeekSelf, "cg_spawnPeekSelf", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_spawnPeekPanel, "cg_spawnPeekPanel", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_spawnPeekHeat, "cg_spawnPeekHeat", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_spawnPeekSim, "cg_spawnPeekSim", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_spawnPeekWeighted, "cg_spawnPeekWeighted", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
     {&cg_killBeep, "cg_killBeep", "7", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "16"},
     {&cg_levelTimerDirection, "cg_levelTimerDirection", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_lightningImpact, "cg_lightningImpact", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
@@ -882,7 +906,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_muzzleFlash, "cg_muzzleFlash", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_obituaryRowSize, "cg_obituaryRowSize", "5", CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "5"},
     {&cg_playerLean, "cg_playerLean", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
-    {&cg_plasmaStyle, "cg_plasmaStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "2"},
+    {&cg_plasmaStyle, "cg_plasmaStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "3"},
     {&cg_railStyle, "cg_railStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "2"},
     {&ch_animateRewardIcons, "ch_animateRewardIcons", "1", CVAR_ARCHIVE},
     {&cg_animateChatBalloon, "cg_animateChatBalloon", "1", CVAR_ARCHIVE},
@@ -916,7 +940,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_demoSkipPauses, "cg_demoSkipPauses", "1", CVAR_ARCHIVE},
     {&cg_demoRecording, "cl_demorecording", "0", CVAR_ROM},
     {&cg_demoName, "cl_demoname", "", CVAR_ROM},
-    {&cg_rocketStyle, "cg_rocketStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "2"},
+    {&cg_rocketStyle, "cg_rocketStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "3"},
     {&cg_raceBeep, "cg_raceBeep", "7", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "15"},
     {&cg_screenDamage_Self, "cg_screenDamage_Self", "0x00000000", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_screenDamage_Team, "cg_screenDamage_Team", "0x700000C8", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
@@ -1986,6 +2010,7 @@ static void CG_RegisterGraphics(void) {
     cgs.media.blueProxMine = trap_R_RegisterModel("models/weaphits/proxmineb.md3");
 
     cgs.media.plasmaBallShader = trap_R_RegisterShader("sprites/plasma1");
+    cgs.media.plasmaSquareShader = trap_R_RegisterShader("qz/plasmaSquare");
     if (gorePack > 0) {
         cgs.media.bloodSprayShaders[0] = trap_R_RegisterShader("bloodSpray1");
         cgs.media.bloodSprayShaders[1] = trap_R_RegisterShader("bloodSpray2");
@@ -3837,6 +3862,7 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
     CG_Q3ATeamTasksInit();
 #endif
     CG_InitColorWheel();
+    CG_SpawnPeekInit();
 
     trap_Cvar_Set("ui_mainmenu", "0");
     trap_Cvar_Set("ui_intermission", "0");

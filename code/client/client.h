@@ -607,6 +607,7 @@ void CL_WriteAVIVideoFrame(const byte* imageBuffer, int size);
 void CL_WriteAVIAudioFrame(const byte* pcmBuffer, int size);
 qboolean CL_CloseAVI(void);
 qboolean CL_VideoRecording(void);
+qboolean CL_VideoRawFrame(int width, int height);
 void CL_VideoInit(void);
 qboolean CL_DemoWindowOpen(void);
 void CL_DemoWindow_f(void);
@@ -619,6 +620,7 @@ qboolean CL_DemoWindowMouse(int x, int y);
 void CL_DemoWindowDraw(void);
 
 qboolean CL_IntroActive(void);
+void CL_SeasonDraw(void);
 qboolean CL_IntroHold(const char* command);
 qboolean CL_IntroCoversUI(void);
 void CL_IntroDraw(void);

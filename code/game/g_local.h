@@ -914,6 +914,8 @@ void G_CheckPlayQueueChanged(void);
 void ClientDisconnect(int clientNum);
 void ClientBegin(int clientNum);
 void ClientCommand(int clientNum);
+void Cmd_SpawnPeek_f(gentity_t* ent);
+void G_SpawnPeekFrame(void);
 void RACE_ClientBegin(gentity_t* ent);
 void ClientBegin_RoundBased(gentity_t* ent);
 void DamagePlum(gentity_t* attacker, gentity_t* victim, int damage, int mod);

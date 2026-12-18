@@ -3187,6 +3187,10 @@ void ClientCommand(int clientNum) {
         Cmd_Vote_f(ent);
         return;
     }
+    if (Q_stricmp(cmd, "spawnpeek") == 0) {
+        Cmd_SpawnPeek_f(ent);
+        return;
+    }
 
     if (level.intermissionQueued || level.intermissionTime) {
         return;

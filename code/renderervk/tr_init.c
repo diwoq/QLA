@@ -1170,6 +1170,10 @@ static void GfxInfo( void )
 	ri.Printf( PRINT_ALL, "\nPIXELFORMAT: color(%d-bits) Z(%d-bit) stencil(%d-bits)\n", glConfig.colorBits, glConfig.depthBits, glConfig.stencilBits );
 #ifdef USE_VULKAN
 	ri.Printf( PRINT_ALL, " presentation: %s\n", vk_format_string( vk.present_format.format ) );
+#ifdef _WIN32
+	ri.Printf( PRINT_ALL, " Vulkan exclusive fullscreen: %s\n", !vk.fullScreenExclusiveExt ?
+		"driver default (extension unavailable)" : vk.exclusiveDisallowed ? "disallowed" : "driver default" );
+#endif
 	if ( vk.color_format != vk.present_format.format ) {
 		ri.Printf( PRINT_ALL, " color: %s\n", vk_format_string( vk.color_format ) );
 	}

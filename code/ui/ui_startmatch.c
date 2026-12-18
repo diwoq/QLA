@@ -305,6 +305,59 @@ static qboolean SM_Supports(const char* map, int gametype) {
     return arena && gametype >= 0 && gametype < 31 && (arena->gametypes & (1 << gametype));
 }
 
+static qboolean smArenasLoaded;
+
+static qhandle_t SM_Preview(smArena_t* arena, const char* map);
+
+static void SM_EnsureArenas(void) {
+    if (!smArenasLoaded) {
+        SM_LoadArenas();
+        smArenasLoaded = qtrue;
+    }
+}
+
+int UI_SM_MapCount(int gametype) {
+    int i, n = 0;
+
+    SM_EnsureArenas();
+    for (i = 0; i < smNumArenas; i++) {
+        if (SM_Supports(smArenas[i].sysname, gametype)) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static smArena_t* SM_MapAt(int gametype, int index) {
+    int i, n = 0;
+
+    SM_EnsureArenas();
+    if (index < 0) {
+        return NULL;
+    }
+    for (i = 0; i < smNumArenas; i++) {
+        if (!SM_Supports(smArenas[i].sysname, gametype)) {
+            continue;
+        }
+        if (n++ == index) {
+            return &smArenas[i];
+        }
+    }
+    return NULL;
+}
+
+const char* UI_SM_MapName(int gametype, int index) {
+    smArena_t* arena = SM_MapAt(gametype, index);
+
+    return arena ? arena->sysname : "";
+}
+
+qhandle_t UI_SM_MapShot(int gametype, int index) {
+    smArena_t* arena = SM_MapAt(gametype, index);
+
+    return arena ? SM_Preview(arena, arena->sysname) : 0;
+}
+
 static qhandle_t SM_GametypeIcon(const smGametype_t* gt, qboolean large) {
     int i = (int)(gt - smGametypes);
 

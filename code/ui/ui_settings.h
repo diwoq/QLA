@@ -53,7 +53,8 @@ typedef enum {
     ST_CROSSHAIR,
     ST_CROSSHAIRPREVIEW,
     ST_BIND,
-    ST_CODE
+    ST_CODE,
+    ST_AUDIODEVICE
 } stWidget_t;
 
 typedef struct {

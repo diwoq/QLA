@@ -35,6 +35,7 @@ cvar_t* s_announcerVolume;
 cvar_t* s_voiceVolume;
 cvar_t* s_voiceStep;
 cvar_t* s_muteBackground;
+cvar_t* s_device;
 
 extern cvar_t* s_mixahead;
 extern cvar_t* s_mixPreStep;
@@ -186,6 +187,39 @@ void S_ForceUnmute(qboolean on) {
     s_forceUnmute = on;
 }
 
+static void S_CheckDevice(void) {
+    char intro[MAX_QPATH];
+    char loop[MAX_QPATH];
+    qboolean started;
+
+    if (!s_device->modified) {
+        return;
+    }
+    s_device->modified = qfalse;
+    if (!si.Update) {
+        return;
+    }
+
+    Q_strncpyz(intro, s_trackIntro, sizeof(intro));
+    Q_strncpyz(loop, s_trackLoop, sizeof(loop));
+
+    started = S_Base_Started();
+    if (S_Base_ReopenDevice()) {
+        if (si.SetMute) {
+            si.SetMute(s_muted->integer ? qtrue : qfalse);
+        }
+        if (intro[0] || loop[0]) {
+            S_StartBackgroundTrack(intro, loop);
+        }
+        return;
+    }
+    if (started && !S_Base_Started()) {
+        Com_Printf("Failed to open an audio device. Sound disabled.\n");
+        return;
+    }
+    Cbuf_AddText("snd_restart\n");
+}
+
 void S_Update(void) {
     qboolean away = (com_unfocused->integer || com_minimized->integer) ? qtrue : qfalse;
     qboolean background;
@@ -202,6 +236,8 @@ void S_Update(void) {
             si.SetMute(background);
         }
     }
+
+    S_CheckDevice();
 
     if (si.Update) {
         si.Update();
@@ -334,6 +370,7 @@ void S_Init(void) {
     s_volume = Cvar_Get("s_volume", "0.8", CVAR_ARCHIVE | CVAR_REPLICATE | CVAR_USERSAVE);
     Cvar_CheckRange(s_volume, 0.0f, 2.0f, qfalse);
     s_muteBackground = Cvar_Get("s_muteBackground", "1", CVAR_ARCHIVE);
+    s_device = Cvar_Get("s_device", "", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_Get("s_ambient", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE | CVAR_REPLICATE);
     s_muted = Cvar_Get("s_muted", "0", CVAR_ROM);
 
@@ -347,11 +384,13 @@ void S_Init(void) {
 
     Cmd_AddCommand("play", S_Play_f);
     Cmd_AddCommand("music", S_Music_f);
+    Cmd_AddCommand("s_deviceList", SND_DeviceList_f);
     Cmd_AddCommand("s_list", S_SoundList);
     Cmd_AddCommand("s_info", S_SoundInfo);
     Cmd_AddCommand("soundload", S_SoundLoadReport_f);
     Cmd_AddCommand("s_stop", S_StopAllSounds);
 
+    s_device->modified = qfalse;
     if (!S_Base_Init(&si)) {
         Com_Printf("------------------------------------\n");
         return;
@@ -401,9 +440,11 @@ void S_Shutdown(void) {
 
     Cmd_RemoveCommand("play");
     Cmd_RemoveCommand("music");
+    Cmd_RemoveCommand("s_deviceList");
     Cmd_RemoveCommand("s_list");
     Cmd_RemoveCommand("s_stop");
     Cmd_RemoveCommand("s_info");
+    Cmd_RemoveCommand("soundload");
 
     S_CodecShutdown();
 }

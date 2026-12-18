@@ -246,6 +246,7 @@ static const cmdHelp_t cmdHelp[] = {
     {"music", "plays background music\n"
               "usage: music <file> [looping file]"},
     {"s_stop", "stops every sound that is playing"},
+    {"s_deviceList", "List available audio output devices for /s_device."},
     {"s_list", "prints the loaded sounds"},
     {"s_info", "prints the sound device's format and buffer"},
     {"soundload", "prints where the time went while loading this map's sounds"},

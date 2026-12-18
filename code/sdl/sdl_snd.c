@@ -94,9 +94,82 @@ static void SNDDMA_PrintAudiospec(const char* str, const SDL_AudioSpec* spec, in
     Com_Printf("  Channels: %d\n", spec->channels);
 }
 
+int SND_PlaybackDevice(int index, char* name, int size) {
+    SDL_AudioDeviceID* devices;
+    qboolean opened = SDL_WasInit(SDL_INIT_AUDIO) ? qfalse : qtrue;
+    int count = 0;
+
+    if (name && size > 0) {
+        name[0] = '\0';
+    }
+    if (opened && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        Com_Printf("SND_PlaybackDevice: SDL_InitSubSystem failed: %s\n", SDL_GetError());
+        return 0;
+    }
+
+    devices = SDL_GetAudioPlaybackDevices(&count);
+    if (devices && index >= 0 && index < count && name && size > 0) {
+        const char* deviceName = SDL_GetAudioDeviceName(devices[index]);
+
+        if (deviceName) {
+            Q_strncpyz(name, deviceName, size);
+        }
+    }
+    SDL_free(devices);
+    if (opened) {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    }
+    return count;
+}
+
+void SND_DeviceList_f(void) {
+    char name[256];
+    int count = SND_PlaybackDevice(-1, NULL, 0);
+    int i;
+
+    Com_Printf("Available audio playback devices:\n");
+    Com_Printf("  0: Default\n");
+    for (i = 0; i < count; i++) {
+        SND_PlaybackDevice(i, name, sizeof(name));
+        Com_Printf("  %d: %s%s\n", i + 1, name,
+                   s_device && !Q_stricmp(s_device->string, name) ? "  (selected)" : "");
+    }
+    Com_Printf("s_device is \"%s\"\n", s_device && s_device->string[0] ? s_device->string : "Default");
+}
+
+static SDL_AudioDeviceID SND_FindPlaybackDevice(void) {
+    SDL_AudioDeviceID* devices;
+    SDL_AudioDeviceID chosen = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    int count = 0;
+    int i;
+
+    if (!s_device || !s_device->string[0] || !Q_stricmp(s_device->string, "Default")) {
+        return chosen;
+    }
+
+    devices = SDL_GetAudioPlaybackDevices(&count);
+    if (!devices) {
+        return chosen;
+    }
+    for (i = 0; i < count; i++) {
+        const char* deviceName = SDL_GetAudioDeviceName(devices[i]);
+
+        if (deviceName && !Q_stricmp(deviceName, s_device->string)) {
+            chosen = devices[i];
+            break;
+        }
+    }
+    SDL_free(devices);
+    if (chosen == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK) {
+        Com_Printf("Audio device \"%s\" not found. Using the default device.\n", s_device->string);
+    }
+    return chosen;
+}
+
 qboolean SNDDMA_Init(void) {
     SDL_AudioSpec spec;
     SDL_AudioSpec device;
+    SDL_AudioDeviceID playbackDevice;
     int samples;
     int tmp;
 
@@ -146,7 +219,16 @@ qboolean SNDDMA_Init(void) {
 
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, va("%d", samples));
 
-    sdlPlaybackStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, SNDDMA_AudioCallback, NULL);
+    playbackDevice = SND_FindPlaybackDevice();
+    Com_Printf("SDL audio output device: %s\n",
+               SDL_GetAudioDeviceName(playbackDevice) ? SDL_GetAudioDeviceName(playbackDevice) : "default");
+
+    sdlPlaybackStream = SDL_OpenAudioDeviceStream(playbackDevice, &spec, SNDDMA_AudioCallback, NULL);
+    if (!sdlPlaybackStream && playbackDevice != SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK) {
+        Com_Printf("Could not open the selected audio device (%s), falling back to default.\n", SDL_GetError());
+        playbackDevice = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+        sdlPlaybackStream = SDL_OpenAudioDeviceStream(playbackDevice, &spec, SNDDMA_AudioCallback, NULL);
+    }
     if (!sdlPlaybackStream) {
         Com_Printf("SDL_OpenAudioDeviceStream() failed: %s\n", SDL_GetError());
         SDL_QuitSubSystem(SDL_INIT_AUDIO);

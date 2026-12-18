@@ -1731,7 +1731,9 @@ static void CG_PlayerPowerups(centity_t* cent, refEntity_t* torso) {
 
     ci = &cgs.clientinfo[cent->currentState.clientNum];
     if (powerups & (1 << PW_REDFLAG)) {
-        if (cg_flagStyle.integer != 2 && ci->newAnims) {
+        if (cg_flagStyle.integer == 2) {
+            CG_TrailItem(cent, cgs.media.raceFlagR);
+        } else if (ci->newAnims) {
             CG_PlayerFlag(cent, cgs.media.redFlagFlapSkin, torso);
         } else {
             CG_TrailItem(cent, cgs.media.redFlagModel);
@@ -1740,7 +1742,9 @@ static void CG_PlayerPowerups(centity_t* cent, refEntity_t* torso) {
     }
 
     if (powerups & (1 << PW_BLUEFLAG)) {
-        if (cg_flagStyle.integer != 2 && ci->newAnims) {
+        if (cg_flagStyle.integer == 2) {
+            CG_TrailItem(cent, cgs.media.raceFlagB);
+        } else if (ci->newAnims) {
             CG_PlayerFlag(cent, cgs.media.blueFlagFlapSkin, torso);
         } else {
             CG_TrailItem(cent, cgs.media.blueFlagModel);
@@ -1749,7 +1753,9 @@ static void CG_PlayerPowerups(centity_t* cent, refEntity_t* torso) {
     }
 
     if (powerups & (1 << PW_NEUTRALFLAG)) {
-        if (cg_flagStyle.integer != 2 && ci->newAnims) {
+        if (cg_flagStyle.integer == 2) {
+            CG_TrailItem(cent, cgs.media.raceFlagN);
+        } else if (ci->newAnims) {
             CG_PlayerFlag(cent, cgs.media.neutralFlagFlapSkin, torso);
         } else {
             CG_TrailItem(cent, cgs.media.neutralFlagModel);

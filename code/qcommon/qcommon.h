@@ -315,6 +315,7 @@ void Cmd_Init(void);
 void Cmd_AddCommand(const char* cmd_name, xcommand_t function);
 
 void Cmd_RemoveCommand(const char* cmd_name);
+qboolean Cmd_Exists(const char* cmd_name);
 
 typedef void (*completionFunc_t)(char* args, int argNum);
 
@@ -411,6 +412,9 @@ const char* Cmd_BuiltInHelp(const char* cmd_name);
 
 const char* Cvar_BuiltInHelp(const char* var_name);
 qboolean Cvar_BuiltInDecimal(const char* var_name);
+qboolean Cvar_BuiltInName(const char* var_name);
+qboolean Cvar_IsUnknown(const cvar_t* var);
+void Cvar_PrintUnknown(const cvar_t* var, printf_t print);
 void Cvar_PrintFirstHelpLine(const cvar_t* var, printf_t print);
 void Cvar_PrintFlags(const cvar_t* var, printf_t print);
 

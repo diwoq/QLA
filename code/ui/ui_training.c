@@ -34,7 +34,11 @@ typedef enum {
     TR_HIT_VIDEO_BLOCK,
     TR_HIT_VIDEO_CLOSE,
     TR_HIT_VIDEO_SCREEN,
-    TR_HIT_VIDEO_PLAY
+    TR_HIT_VIDEO_PLAY,
+    TR_HIT_MAP,
+    TR_HIT_BACK,
+    TR_HIT_MODE_DUEL,
+    TR_HIT_MODE_TDM
 } trHitType_t;
 
 typedef struct {
@@ -46,6 +50,7 @@ typedef struct {
     const char* command;
     const char* video;
     float length;
+    const char* author;
 } trCard_t;
 
 static const trCard_t trCards[] = {
@@ -64,8 +69,18 @@ static const trCard_t trCards[] = {
      "Keep the _Lightning Gun_ on a bot that does nothing but dodge. It never fights back and never goes "
      "down.",
      "map thunderstruck _lgtrack; wait 2; team f; addbot crash 5", NULL, 0},
+    {"", "webui/img/training/spawntrainer.jpg", "Spawn Trainer", "Spawn Chances and Item Timers",
+     "Pick a map: every spawn point is marked with the engine's spawn chance for your position, and every "
+     "item shows its respawn timer. Runs as a local game with cheats so the overlay is visible.",
+     NULL, NULL, 0, "by mijkeeee"},
 };
 #define TR_NUM_CARDS ((int)ARRAY_LEN(trCards))
+
+#define TR_MAX_MAPS 256
+static const char* trMapNames[TR_MAX_MAPS];
+static qhandle_t trMapShots[TR_MAX_MAPS];
+static int trMapCount;
+static float trMapScroll;
 
 static struct {
     qboolean loaded;
@@ -84,6 +99,9 @@ static struct {
     qboolean failed;
     float played;
     float progress;
+    int screen;
+    int mode;
+    float mapHover[TR_MAX_MAPS];
 } tr;
 
 static const vec4_t trYellow = SM_RGB(247, 209, 0);
@@ -314,7 +332,15 @@ static void TR_DrawVideo(void) {
     }
 }
 
+static void TR_BuildMapList(void);
+
 static void TR_Launch(int i) {
+    if (!trCards[i].command) {
+        tr.screen = 1;
+        tr.scroll = 0;
+        TR_BuildMapList();
+        return;
+    }
     trap_Cvar_Set("bot_minplayers", "0");
     trap_Cvar_Set("sv_serverType", "0");
     trap_Cmd_ExecuteText(EXEC_APPEND, va("%s\n", trCards[i].command));
@@ -468,7 +494,19 @@ static void TR_DrawSection(int i, float x, float y, float w, const smRect_t* cli
                 SM_Baseline(FONT_SANS, 18.6667f, ty, subLine), FONT_SANS, 18.6667f, smText, card->subtitle, -1, qtrue);
         SM_SetSpacing(0);
     }
-    ty += subLine + SM_Rem(20.0f);
+    ty += subLine;
+    if (card->author && card->author[0]) {
+        float authLine = SM_LineHeight(15.0f, 1.3f);
+
+        if (SM_TextInside(SM_Baseline(FONT_SANS, 15.0f, ty, authLine), 15.0f, clip)) {
+            SM_SetSpacing(SM_SPACING_H1);
+            SM_Text(x + SM_Center(w, SM_Advance(FONT_SANS, 15.0f, card->author, -1)),
+                    SM_Baseline(FONT_SANS, 15.0f, ty, authLine), FONT_SANS, 15.0f, trYellow, card->author, -1, qfalse);
+            SM_SetSpacing(0);
+        }
+        ty += authLine;
+    }
+    ty += SM_Rem(20.0f);
     TR_DrawParagraph(x + pad, ty + pad, w - 2 * pad, card->text, clip);
 
     SM_Hit(x, y, w, TR_SECTION_H, TR_HIT_CARD, i, clip);
@@ -491,6 +529,115 @@ static void TR_SectionAt(int i, float left, float top, float w, float margin, fl
     }
 }
 
+static void TR_BuildMapList(void) {
+    int gt = tr.mode ? GT_TEAM : GT_DUEL;
+    int n = UI_SM_MapCount(gt);
+    int i;
+
+    if (n > TR_MAX_MAPS) {
+        n = TR_MAX_MAPS;
+    }
+    for (i = 0; i < n; i++) {
+        trMapNames[i] = UI_SM_MapName(gt, i);
+        trMapShots[i] = UI_SM_MapShot(gt, i);
+    }
+    trMapCount = n;
+    trMapScroll = 0;
+    for (i = 0; i < TR_MAX_MAPS; i++) {
+        tr.mapHover[i] = 0;
+    }
+}
+
+static void TR_StartSpawnTrainer(const char* map, int mode) {
+    trap_Cvar_Set("sv_serverType", "0");
+    trap_Cmd_ExecuteText(EXEC_APPEND, va("devmap %s %s\n", map, mode ? "_spawntdm" : "_spawnduel"));
+}
+
+static void TR_DrawMapPicker(float left, float top, float view, float dt) {
+    float width = HM_CONTAINER_W - SM_Len(TR_BAR);
+    float titleH = SM_TITLE_H;
+    smRect_t clip = SM_R(left, top, HM_CONTAINER_W, view);
+    float y0 = top + titleH + SM_Len(20.0f);
+    float backW = SM_Len(120.0f);
+    float backX = left + HM_CONTAINER_W - backW - SM_Len(8.0f);
+    float backY = top + SM_Len(2.0f);
+    float modeX = left + SM_Len(230.0f);
+    float modeY = top + SM_Len(4.0f);
+    float modeW = SM_Len(84.0f);
+    float tileW = SM_Len(250.0f);
+    float shotH = SM_Len(140.0f);
+    float tileH = SM_Len(190.0f);
+    float gap = SM_Len(24.0f);
+    float cx = 0.0f;
+    float cy = 0.0f;
+    float content;
+    int i;
+
+    SM_Fill(left, top, HM_CONTAINER_W, titleH, trBlack80, &clip);
+    SM_SetSpacing(SM_SPACING_H1);
+    SM_Text(left + SM_Len(6.4f), SM_Baseline(FONT_DEFAULT, 32.0f, top + SM_H1_PAD, SM_H1_LINE),
+            FONT_DEFAULT, 32.0f, smText, "Spawn Trainer", -1, qfalse);
+    SM_SetSpacing(0);
+
+    TR_Button(modeX, modeY, modeW, "DUEL", tr.mode == 0 || SM_Over(TR_HIT_MODE_DUEL, 0), &clip);
+    SM_Hit(modeX, modeY, modeW, SM_WEB_BUTTON_H, TR_HIT_MODE_DUEL, 0, &clip);
+    TR_Button(modeX + modeW + SM_Len(8.0f), modeY, modeW, "TDM", tr.mode == 1 || SM_Over(TR_HIT_MODE_TDM, 0), &clip);
+    SM_Hit(modeX + modeW + SM_Len(8.0f), modeY, modeW, SM_WEB_BUTTON_H, TR_HIT_MODE_TDM, 0, &clip);
+
+    TR_Button(backX, backY, backW, "Back", SM_Over(TR_HIT_BACK, 0), &clip);
+    SM_Hit(backX, backY, backW, SM_WEB_BUTTON_H, TR_HIT_BACK, 0, &clip);
+
+    for (i = 0; i < trMapCount; i++) {
+        const char* name = trMapNames[i];
+        float nw = SM_AdvanceBold(FONT_SANS, 24.0f, name, -1, qtrue);
+        float tw = (nw + SM_Len(12.0f) > tileW) ? nw + SM_Len(12.0f) : tileW;
+        float x;
+        float y;
+        smRect_t box;
+        vec4_t back = {0, 0, 0, 0.65f + 0.2f * tr.mapHover[i]};
+        vec4_t shade = {0, 0, 0, 0.35f * (1.0f - tr.mapHover[i])};
+
+        if (cx > 0.0f && cx + tw + gap > width) {
+            cx = 0.0f;
+            cy += tileH + gap;
+        }
+        x = left + cx;
+        y = y0 + cy - trMapScroll;
+        box = SM_R(x, y, tw, tileH);
+
+        tr.mapHover[i] += SM_In(&box, smMX, smMY) && SM_In(&clip, smMX, smMY) ? dt : -dt;
+        if (tr.mapHover[i] < 0.0f) {
+            tr.mapHover[i] = 0.0f;
+        } else if (tr.mapHover[i] > 1.0f) {
+            tr.mapHover[i] = 1.0f;
+        }
+
+        SM_Fill(x, y, tw, tileH, back, &clip);
+        if (trMapShots[i]) {
+            float sx = x + (tw - tileW) * 0.5f;
+
+            SM_Pic(sx, y + SM_Len(6.0f), tileW, shotH, trMapShots[i], &clip);
+            SM_Fill(sx, y + SM_Len(6.0f), tileW, shotH, shade, &clip);
+        }
+        if (SM_TextInside(SM_Baseline(FONT_SANS, 24.0f, y + SM_Len(146.0f), 1.25f), 24.0f, &clip)) {
+            SM_SetSpacing(SM_SPACING_H1);
+            SM_Text(x + SM_Center(tw, nw), SM_Baseline(FONT_SANS, 24.0f, y + SM_Len(146.0f), 1.25f),
+                    FONT_SANS, 24.0f, smText, name, -1, qtrue);
+            SM_SetSpacing(0);
+        }
+        SM_Hit(x, y, tw, tileH, TR_HIT_MAP, i, &clip);
+        cx += tw + gap;
+    }
+
+    content = cy + tileH;
+    if (trMapScroll > content - view + titleH) {
+        trMapScroll = content - view + titleH;
+    }
+    if (trMapScroll < 0.0f) {
+        trMapScroll = 0.0f;
+    }
+}
+
 void UI_Training_Open(void) {
     menuDef_t* menu;
     itemDef_t* item;
@@ -500,7 +647,7 @@ void UI_Training_Open(void) {
         tr.loaded = qtrue;
         for (i = 0; i < TR_NUM_CARDS; i++) {
             tr.picture[i] = trCards[i].picture[0] ? trap_R_RegisterShaderNoMip(trCards[i].picture) : 0;
-            if (!tr.picture[i]) {
+            if (!tr.picture[i] && trCards[i].map[0]) {
                 tr.picture[i] = trap_R_RegisterShaderNoMip(va("levelshots/%s", trCards[i].map));
             }
         }
@@ -550,6 +697,14 @@ void UI_Training_Paint(void) {
 
     dt = (uiInfo.uiDC.realTime - tr.lastTime) / 1000.0f;
     tr.lastTime = uiInfo.uiDC.realTime;
+
+    if (tr.screen == 1) {
+        TR_DrawMapPicker(left, top, view, dt);
+        UI_Home_Banner();
+        SM_EndFrame();
+        return;
+    }
+
     for (i = 0; i < TR_NUM_CARDS; i++) {
         smRect_t box;
 
@@ -610,6 +765,38 @@ qboolean UI_Training_HandleKey(int key) {
     }
     if (tr.videoOpen) {
         return TR_VideoKey(key);
+    }
+    if (tr.screen == 1) {
+        if (key == K_ESCAPE) {
+            tr.screen = 0;
+            return qtrue;
+        }
+        if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
+            trMapScroll += key == K_MWHEELUP ? -60.0f : 60.0f;
+            if (trMapScroll < 0.0f) {
+                trMapScroll = 0.0f;
+            }
+            return qtrue;
+        }
+        if (key != K_MOUSE1) {
+            return qtrue;
+        }
+        hit = SM_HitAt(smMX, smMY);
+        if (!hit) {
+            return qtrue;
+        }
+        if (hit->type == TR_HIT_MAP && hit->index >= 0 && hit->index < trMapCount) {
+            TR_StartSpawnTrainer(trMapNames[hit->index], tr.mode);
+        } else if (hit->type == TR_HIT_BACK) {
+            tr.screen = 0;
+        } else if (hit->type == TR_HIT_MODE_DUEL) {
+            tr.mode = 0;
+            TR_BuildMapList();
+        } else if (hit->type == TR_HIT_MODE_TDM) {
+            tr.mode = 1;
+            TR_BuildMapList();
+        }
+        return qtrue;
     }
     if (key == K_MWHEELUP || key == K_MWHEELDOWN) {
         tr.scroll += key == K_MWHEELUP ? -60.0f : 60.0f;

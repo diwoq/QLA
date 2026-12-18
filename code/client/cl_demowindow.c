@@ -185,7 +185,7 @@ static qboolean CL_DemoWindowLaunch(const char* name) {
                           "+set", "com_maxfpsUnfocused", "0",
                           "+set", "com_maxfpsMinimized", "0",
                           "+set", "com_preciseFrameTiming", "0",
-                          "+set", "com_introPlayed", "1",
+                          "+set", "cl_skipIntro", "1",
                           "+set", "com_ignoreCrash", "1",
                           "+set", "s_muteBackground", "0",
                           "+set", "cg_drawFPS", "0",
@@ -438,7 +438,7 @@ void CL_DemoWindowDraw(void) {
     float s;
 
     if (com_demoWindowParent) {
-        if (dw && dwChildLoad == dw->load && clc.state >= CA_LOADING) {
+        if (dw && dwChildLoad == dw->load && clc.state >= CA_LOADING && !CL_VideoRecording()) {
             re.TakeVideoFrame(dwCaptureW, dwCaptureH, dwCapture, dwEncode, qfalse);
         }
         return;
@@ -593,17 +593,18 @@ void CL_DemoWindowFrame(void) {
 
 qboolean CL_DemoWindowTakeFrame(const byte* image, int size) {
     int slot, y, line;
+    qboolean own = (qboolean)(image == dwEncode);
     byte* out;
 
-    if (!com_demoWindowParent || CL_ReplayRendering()) {
+    if (!com_demoWindowParent || CL_ReplayRendering() || (!own && !CL_VideoRawFrame(dwCaptureW, dwCaptureH))) {
         return qfalse;
     }
     if (!dw) {
-        return qtrue;
+        return own;
     }
     line = PAD(dwCaptureW * 3, 4);
     if (size < line * dwCaptureH) {
-        return qtrue;
+        return own;
     }
     slot = !dw->ready;
     out = dw->frames[slot];
@@ -624,5 +625,5 @@ qboolean CL_DemoWindowTakeFrame(const byte* image, int size) {
     dw->seq++;
     dw->playing = dwChildLoad;
     Sys_SignalRaise(dwFrameSignal);
-    return qtrue;
+    return own;
 }

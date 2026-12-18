@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "client.h"
+#include "snd_local.h"
 #include "../qcommon/q_steam.h"
 
 #include "../botlib/botlib.h"
@@ -1071,6 +1072,9 @@ intptr_t CL_UISystemCalls(intptr_t* args) {
         case UI_R_REMAP_SHADER:
             re.RemapShader(VMA(1), VMA(2), VMA(3));
             return 0;
+
+        case UI_SND_PLAYBACK_DEVICE:
+            return SND_PlaybackDevice((int)args[1], VMA(2), (int)args[3]);
 
         default:
             Com_Error(ERR_DROP, "Bad UI system trap: %ld", (long int)args[0]);

@@ -747,6 +747,10 @@ qboolean CL_VideoRecording(void) {
     return afd.fileOpen;
 }
 
+qboolean CL_VideoRawFrame(int width, int height) {
+    return (qboolean)(afd.fileOpen && !afd.motionJpeg && afd.width == width && afd.height == height);
+}
+
 static void CL_VideoFileName(char* out, int size, const char* arg, const char* ext) {
     char name[64];
     int i = 0, n = 0;

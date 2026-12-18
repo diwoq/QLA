@@ -521,7 +521,7 @@ typedef struct {
 #define MAX_HEADNAME 32
 #define MAX_TEAMS 64
 #define MAX_GAMETYPES 16
-#define MAX_MAPS 128
+#define MAX_MAPS 1024
 #define MAX_SPMAPS 16
 #define PLAYERS_PER_TEAM 5
 #define MAX_PINGREQUESTS 32
@@ -859,6 +859,7 @@ qboolean trap_Factory_Cvar(int num, int index, char* name, int nameSize, char* v
 int trap_Arena_Count(void);
 qboolean trap_Arena_Value(int num, const char* key, char* buf, int size);
 void trap_Cvar_LatchedVariableStringBuffer(const char* var_name, char* buffer, int bufsize);
+int trap_Snd_PlaybackDevice(int index, char* name, int size);
 int trap_R_Font_Register(const char* name);
 void trap_Sys_OpenURL(const char* url);
 
@@ -938,6 +939,10 @@ void UI_Home_ServerList(qboolean refresh);
 void UI_Training_Open(void);
 void UI_Training_Paint(void);
 qboolean UI_Training_HandleKey(int key);
+
+int UI_SM_MapCount(int gametype);
+const char* UI_SM_MapName(int gametype, int index);
+qhandle_t UI_SM_MapShot(int gametype, int index);
 
 #define UI_STATS 606
 void UI_Stats_Open(void);

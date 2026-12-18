@@ -172,6 +172,10 @@ void trap_Cvar_LatchedVariableStringBuffer(const char* var_name, char* buffer, i
     syscall(UI_CVAR_LATCHEDSTRINGBUFFER, var_name, buffer, bufsize);
 }
 
+int trap_Snd_PlaybackDevice(int index, char* name, int size) {
+    return syscall(UI_SND_PLAYBACK_DEVICE, index, name, size);
+}
+
 void trap_Sys_OpenURL(const char* url) {
     syscall(UI_SYS_OPENURL, url);
 }

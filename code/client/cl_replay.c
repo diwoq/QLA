@@ -592,7 +592,7 @@ static qboolean CL_ReplayRenderLaunch(const char* name) {
                           "+set", "com_maxfps", "250x",
                           "+set", "com_maxfpsUnfocused", "0",
                           "+set", "com_maxfpsMinimized", "0",
-                          "+set", "com_introPlayed", "1",
+                          "+set", "cl_skipIntro", "1",
                           "+set", "com_ignoreCrash", "1",
                           "+set", "s_muteBackground", "0",
                           "+set", "cg_drawFPS", "0",

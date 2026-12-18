@@ -943,6 +943,8 @@ static void CG_LoadWeapon(int weaponNum) {
 
             weaponInfo->flashSound[0] = trap_S_RegisterSound("sound/weapons/rocket/rocklf1a.ogg", qfalse);
             cgs.media.rocketExplosionShader = trap_R_RegisterShader("rocketExplosion");
+            cgs.media.rocketSquareExplosionShader = trap_R_RegisterShader("qz/rocketSquareExplosion");
+            cgs.media.rocketSquareSkin = trap_R_RegisterSkin("models/ammo/rocket/qz_square.skin");
             break;
 
         case WP_PROX_LAUNCHER:
@@ -1051,7 +1053,7 @@ void CG_RegisterItemVisuals(int itemNum) {
     }
 
     if (item->giType == IT_POWERUP || item->giType == IT_HEALTH ||
-        item->giType == IT_ARMOR || item->giType == IT_HOLDABLE) {
+        item->giType == IT_ARMOR || item->giType == IT_HOLDABLE || item->giType == IT_TEAM) {
         if (item->world_model[1]) {
             itemInfo->models[1] = trap_R_RegisterModel(item->world_model[1]);
         }
@@ -2267,7 +2269,7 @@ void CG_MissileHitWall(int weapon, int clientNum, vec3_t origin, vec3_t dir, imp
             break;
         case WP_ROCKET_LAUNCHER:
             mod = cgs.media.dishFlashModel;
-            shader = cgs.media.rocketExplosionShader;
+            shader = cg_rocketStyle.integer == 3 ? cgs.media.rocketSquareExplosionShader : cgs.media.rocketExplosionShader;
             sfx = cgs.media.sfx_rockexp;
             mark = cgs.media.burnMarkShader;
             radius = 64;

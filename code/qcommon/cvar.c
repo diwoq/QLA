@@ -179,7 +179,7 @@ void Cvar_CommandCompletion(void (*callback)(const char* s)) {
     cvar_t* cvar;
 
     for (cvar = cvar_vars; cvar; cvar = cvar->next) {
-        if (cvar->name && !(cvar->flags & CVAR_NOTABCOMPLETE))
+        if (cvar->name && !(cvar->flags & CVAR_NOTABCOMPLETE) && !Cvar_IsUnknown(cvar))
             callback(cvar->name);
     }
 }
@@ -480,11 +480,48 @@ cvar_t* Cvar_GetRange(const char* var_name, const char* var_value, const char* m
     return var;
 }
 
+static qboolean Cvar_HasPrefix(const char* name, const char* const* prefixes, int count) {
+    int i;
+
+    for (i = 0; i < count; i++) {
+        if (!Q_stricmpn(name, prefixes[i], (int)strlen(prefixes[i]))) {
+            return qtrue;
+        }
+    }
+    return qfalse;
+}
+
+qboolean Cvar_IsUnknown(const cvar_t* var) {
+    static const char* const engine[] = {"cg_", "cl_", "cm_", "com_", "con_", "fs_", "net_", "sv_", "ui_", "vid_"};
+    static const char* const brief[] = {"g_", "in_", "m_", "r_", "s_"};
+
+    if (!(var->flags & CVAR_USER_CREATED) || !com_dedicated || com_dedicated->integer) {
+        return qfalse;
+    }
+    if (strpbrk(var->string, " \t;") || Cmd_Exists(var->string)) {
+        return qfalse;
+    }
+    if (!Cvar_HasPrefix(var->name, engine, ARRAY_LEN(engine)) &&
+        (!Cvar_HasPrefix(var->name, brief, ARRAY_LEN(brief)) || strspn(var->string, "0123456789.-") != strlen(var->string))) {
+        return qfalse;
+    }
+    return !Cvar_BuiltInName(var->name);
+}
+
+void Cvar_PrintUnknown(const cvar_t* var, printf_t print) {
+    print("unknown cvar \"%s\": its value \"%s" S_COLOR_WHITE "\" was set by a config or script and has no effect\n", var->name, var->string);
+}
+
 void Cvar_Print(cvar_t* v) {
+    if (Cvar_IsUnknown(v)) {
+        Cvar_PrintUnknown(v, Com_Printf);
+        return;
+    }
+
     Com_Printf("\"%s\" is:\"%s" S_COLOR_WHITE "\"",
                v->name, v->string);
 
-    if (!(v->flags & CVAR_ROM)) {
+    if (!(v->flags & (CVAR_ROM | CVAR_USER_CREATED))) {
         Com_Printf(" default:\"%s" S_COLOR_WHITE "\"", v->resetString);
     }
     if (v->minString) {
@@ -829,6 +866,9 @@ void Cvar_WriteVariables(fileHandle_t f_hw, fileHandle_t f_rep, int clientOnly) 
         if (!((var->flags & CVAR_ARCHIVE) || (var->flags & CVAR_REPLICATE)))
             continue;
 
+        if (Cvar_IsUnknown(var))
+            continue;
+
         value = var->factoryString ? var->factoryString : var->latchedString ? var->latchedString : var->string;
 
         if (strlen(var->name) + strlen(value) + 10 > sizeof(buffer)) {
@@ -1157,6 +1197,9 @@ void Cvar_EnumHelp(helpSearchCallback_t callback, const char* pattern) {
     }
 
     for (var = cvar_vars; var; var = var->next) {
+        if (Cvar_IsUnknown(var)) {
+            continue;
+        }
         if (var->name) {
             callback(var->name, var->description, pattern, qtrue);
         }

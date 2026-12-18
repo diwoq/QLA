@@ -4,6 +4,7 @@
 
 #if defined (_WIN32)
 #include <windows.h>
+#include "../renderercommon/vulkan/vulkan_win32.h"
 #if defined (_DEBUG)
 #define USE_VK_VALIDATION
 #endif
@@ -16,6 +17,8 @@ static VkInstance vk_instance = VK_NULL_HANDLE;
 static VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
 
 #ifdef _WIN32
+static qboolean fullScreenExclusiveDeps;
+
 typedef struct {
 	unsigned int version;
 	WCHAR name[2048];
@@ -636,6 +639,11 @@ static void vk_create_swapchain( VkPhysicalDevice physical_device, VkDevice devi
 	uint32_t image_count;
 	VkSwapchainCreateInfoKHR desc;
 	VkSwapchainLatencyCreateInfoNV latency_desc;
+#ifdef _WIN32
+	VkSurfaceFullScreenExclusiveInfoEXT exclusive;
+	int noExclusive = ri.Cvar_VariableIntegerValue( "r_vkNoExclusive" );
+#endif
+	VkResult result;
 	qboolean mailbox_supported = qfalse;
 	qboolean immediate_supported = qfalse;
 	qboolean fifo_relaxed_supported = qfalse;
@@ -762,7 +770,28 @@ static void vk_create_swapchain( VkPhysicalDevice physical_device, VkDevice devi
 	desc.clipped = VK_TRUE;
 	desc.oldSwapchain = VK_NULL_HANDLE;
 
-	VK_CHECK( qvkCreateSwapchainKHR( device, &desc, NULL, swapchain ) );
+#ifdef _WIN32
+	vk.exclusiveDisallowed = vk.fullScreenExclusiveExt && noExclusive &&
+		( r_fullscreen->integer == 2 || ( noExclusive == 2 && r_fullscreen->integer == 1 ) );
+	if ( vk.exclusiveDisallowed ) {
+		exclusive.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT;
+		exclusive.pNext = (void *)desc.pNext;
+		exclusive.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
+		desc.pNext = &exclusive;
+	}
+#endif
+	result = qvkCreateSwapchainKHR( device, &desc, NULL, swapchain );
+#ifdef _WIN32
+	if ( result != VK_SUCCESS && vk.exclusiveDisallowed && result != VK_ERROR_DEVICE_LOST && result != VK_ERROR_SURFACE_LOST_KHR ) {
+		ri.Printf( PRINT_WARNING, "Vulkan: swapchain with exclusive fullscreen disallowed returned %s, retrying with driver default\n", vk_result_string( result ) );
+		desc.pNext = exclusive.pNext;
+		vk.exclusiveDisallowed = qfalse;
+		result = qvkCreateSwapchainKHR( device, &desc, NULL, swapchain );
+	}
+#endif
+	if ( result != VK_SUCCESS ) {
+		ri.Error( ERR_FATAL, "Vulkan: vkCreateSwapchainKHR returned %s", vk_result_string( result ) );
+	}
 
 	VK_CHECK( qvkGetSwapchainImagesKHR( vk.device, vk.swapchain, &vk.swapchain_image_count, NULL ) );
 	vk.swapchain_image_count = MIN( vk.swapchain_image_count, MAX_SWAPCHAIN_IMAGES );
@@ -1602,6 +1631,11 @@ static qboolean used_instance_extension( const char *ext )
 	if ( Q_stricmp( ext, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME ) == 0 )
 		return qtrue;
 
+#ifdef _WIN32
+	if ( Q_stricmp( ext, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME ) == 0 )
+		return qtrue;
+#endif
+
 	if ( Q_stricmp( ext, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME ) == 0 )
 		return qtrue;
 
@@ -1621,6 +1655,9 @@ static void create_instance( void )
 	const char **extension_names;
 	uint32_t i, n, count, extension_count;
 	VkApplicationInfo appInfo;
+#ifdef _WIN32
+	qboolean properties2 = qfalse, surfaceCaps2 = qfalse;
+#endif
 
 	flags = 0;
 	count = 0;
@@ -1649,6 +1686,12 @@ static void create_instance( void )
 
 		extension_names[ extension_count++ ] = ext;
 
+#ifdef _WIN32
+		if ( !strcmp( ext, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME ) )
+			properties2 = qtrue;
+		if ( !strcmp( ext, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME ) )
+			surfaceCaps2 = qtrue;
+#endif
 		if ( Q_stricmp( ext, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME ) == 0 ) {
 			flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
 		}
@@ -1656,6 +1699,9 @@ static void create_instance( void )
 		ri.Printf(PRINT_DEVELOPER, "instance extension: %s\n", ext);
 	}
 
+#ifdef _WIN32
+	fullScreenExclusiveDeps = properties2 && surfaceCaps2;
+#endif
 	appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 	appInfo.pNext = NULL;
 	appInfo.pApplicationName = NULL;
@@ -1967,6 +2013,9 @@ static qboolean vk_create_device( VkPhysicalDevice physical_device, int device_i
 		VkDeviceCreateInfo device_desc;
 		VkResult res;
 		qboolean swapchainSupported = qfalse;
+#ifdef _WIN32
+		qboolean fullScreenExclusive = qfalse;
+#endif
 		qboolean dedicatedAllocation = qfalse;
 		qboolean memoryRequirements2 = qfalse;
 		qboolean debugMarker = qfalse;
@@ -1994,6 +2043,10 @@ static qboolean vk_create_device( VkPhysicalDevice physical_device, int device_i
 			ext = extension_properties[i].extensionName;
 			if ( strcmp( ext, VK_KHR_SWAPCHAIN_EXTENSION_NAME ) == 0 ) {
 				swapchainSupported = qtrue;
+#ifdef _WIN32
+			} else if ( strcmp( ext, VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME ) == 0 ) {
+				fullScreenExclusive = qtrue;
+#endif
 			} else if ( strcmp( ext, VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME ) == 0 ) {
 				dedicatedAllocation = qtrue;
 			} else if ( strcmp( ext, VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME ) == 0 ) {
@@ -2204,7 +2257,21 @@ static qboolean vk_create_device( VkPhysicalDevice physical_device, int device_i
 			pNextPtr = (const void **)&storage_8bit_features.pNext;
 		}
 #endif
+#ifdef _WIN32
+		vk.fullScreenExclusiveExt = fullScreenExclusiveDeps && fullScreenExclusive;
+		if ( vk.fullScreenExclusiveExt ) {
+			device_extension_list[ device_desc.enabledExtensionCount++ ] = VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME;
+		}
+#endif
 		res = qvkCreateDevice( physical_device, &device_desc, NULL, &vk.device );
+#ifdef _WIN32
+		if ( res == VK_ERROR_EXTENSION_NOT_PRESENT && vk.fullScreenExclusiveExt ) {
+			ri.Printf( PRINT_WARNING, "Vulkan: retrying device creation without VK_EXT_full_screen_exclusive\n" );
+			vk.fullScreenExclusiveExt = qfalse;
+			device_desc.enabledExtensionCount--;
+			res = qvkCreateDevice( physical_device, &device_desc, NULL, &vk.device );
+		}
+#endif
 		if ( res < 0 ) {
 			ri.Printf( PRINT_ERROR, "vkCreateDevice returned %s\n", vk_result_string( res ) );
 			return qfalse;

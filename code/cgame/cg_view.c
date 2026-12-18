@@ -199,7 +199,9 @@ static void CG_OffsetThirdPersonView(void) {
         return;
     }
 
-    CG_StepOffset();
+    if (cg_smoothStep.integer) {
+        CG_StepOffset();
+    }
 
     if (cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR) {
         return;
@@ -383,7 +385,9 @@ static void CG_OffsetFirstPersonView(void) {
         cg.refdef.vieworg[2] += cg.landChange * f;
     }
 
-    CG_StepOffset();
+    if (cg_smoothStep.integer) {
+        CG_StepOffset();
+    }
 
 #if 0
 	{
@@ -1148,7 +1152,7 @@ static int CG_Q3AAutoHop(void) {
 #endif
 
 int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPlayback) {
-    if (demoPlayback && (serverTime < cg.time || serverTime - cg.time > 1000)) {
+    if (demoPlayback && (serverTime < cg.time || serverTime - cg.time >= 1000)) {
         cg.seekSettling = qtrue;
         cg.joinMenuCloseTime = serverTime;
     }
@@ -1174,6 +1178,7 @@ int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPl
 
     CG_ProcessSnapshots();
     CG_FlushDamageReport();
+    CG_SpawnPeekFrame();
 
     if (!cg.snap || (cg.snap->snapFlags & SNAPFLAG_NOT_ACTIVE)) {
         CG_DrawInformation();
@@ -1251,6 +1256,7 @@ int CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPl
         CG_AddMarks();
         CG_AddParticles();
         CG_AddLocalEntities();
+        CG_SpawnPeekAddEntities();
     }
     CG_AddViewWeapon(&cg.predictedPlayerState);
 

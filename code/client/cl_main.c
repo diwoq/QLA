@@ -4716,6 +4716,7 @@ void CL_Init(void) {
     CL_InitInput();
 
     cl_noprint = Cvar_Get("cl_noprint", "0", 0);
+    Cvar_GetRange("cl_skipIntro", "0", "0", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
 #ifdef UPDATE_SERVER_NAME
     cl_motd = Cvar_Get("cl_motd", "1", 0);
 #endif

@@ -573,6 +573,10 @@ typedef struct {
 	qboolean fragmentStores;
 	qboolean dedicatedAllocation;
 	qboolean debugMarkers;
+#ifdef _WIN32
+	qboolean fullScreenExclusiveExt;
+	qboolean exclusiveDisallowed;
+#endif
 
 	qboolean antiLag;
 	qboolean lowLatency2;

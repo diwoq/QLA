@@ -569,7 +569,7 @@ void CG_TransitionPlayerState(playerState_t* ps, playerState_t* ops) {
 
     CG_CheckPlayerstateEvents(ps, ops);
 
-    if (ps->viewheight != ops->viewheight) {
+    if (cg_smoothDucking.integer && ps->viewheight != ops->viewheight) {
         cg.duckChange = ps->viewheight - ops->viewheight;
         cg.duckTime = cg.time;
     }

@@ -3525,6 +3525,12 @@ printHelpResult_t Com_PrintHelp(const char* name, printf_t print, qboolean print
     char first[MAX_STRING_CHARS];
     int firstLen;
 
+    if (var && Cvar_IsUnknown(var)) {
+        if (printNotFound) {
+            Cvar_PrintUnknown(var, print);
+        }
+        return PHR_NOTFOUND;
+    }
     if (var) {
         registeredName = var->name;
         help = var->description;

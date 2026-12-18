@@ -273,3 +273,15 @@ gfx/intro/gauntlet/wreath24
 		alphaGen vertex
 	}
 }
+
+gfx/intro/hat
+{
+	nopicmip
+	cull disable
+	{
+		clampmap gfx/intro/hat.png
+		blendFunc blend
+		rgbGen vertex
+		alphaGen vertex
+	}
+}

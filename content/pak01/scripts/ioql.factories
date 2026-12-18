@@ -21,5 +21,40 @@
 			"g_trainingSpawn": "808 664 -128 225",
 			"g_trainingTarget": "600 400 -190"
 		}
+	},
+	{
+		"id": "_spawnduel",
+		"title": "Spawn Trainer",
+		"author": "Quake Zero",
+		"description": "Duel with spawn probabilities and item timers.",
+		"basegt": "duel",
+		"cvars": {
+			"timelimit": "10",
+			"g_itemHeight": "15",
+			"g_itemTimers": "0",
+			"pmove_BunnyHop": "0",
+			"pmove_CrouchStepJump": "0",
+			"pmove_JumpTimeDeltaMin": "50",
+			"pmove_WaterSwimScale": "0.5f",
+			"pmove_WaterWadeScale": "0.75f",
+			"fraglimit": "0",
+			"practiceflags": "2",
+			"bot_minplayers": "0"
+		}
+	},
+	{
+		"id": "_spawntdm",
+		"title": "Spawn Trainer",
+		"author": "Quake Zero",
+		"description": "Team Deathmatch with spawn probabilities and item timers.",
+		"basegt": "tdm",
+		"cvars": {
+			"g_loadout": "1",
+			"g_dropCmds": "4",
+			"timelimit": "15",
+			"fraglimit": "150",
+			"practiceflags": "2",
+			"bot_minplayers": "0"
+		}
 	}
 ]

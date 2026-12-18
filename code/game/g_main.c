@@ -3784,4 +3784,6 @@ void G_RunFrame(int levelTime) {
 
     CheckCvars();
 
+    G_SpawnPeekFrame();
+
 }
