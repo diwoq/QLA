@@ -50,12 +50,12 @@ jobs:
           exit 1
         fi
         if [[ "$before" =~ ^0+$ ]]; then
-          echo "QLA version $version has no previous commit; publishing it."
+          echo "QLA version $version has no previous commit; preparing a draft."
           echo "release=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
         if ! git fetch --no-tags --depth=1 origin "$before"; then
-          echo "::warning::Previous commit $before is unavailable. Publishing $version if it is not already stored."
+          echo "::warning::Previous commit $before is unavailable. Preparing $version if it is not already stored."
           echo "release=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
@@ -83,8 +83,6 @@ jobs:
     needs: [version]
     if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || needs.version.outputs.release == 'true'
     runs-on: ${{ matrix.runner }}
-    outputs:
-      release_artifact: ${{ steps.release_artifact.outputs.name }}
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +102,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y cmake ninja-build nasm \
-          libfreetype-dev libogg-dev libvorbis-dev \
+          libcurl4-openssl-dev libssl-dev libfreetype-dev libogg-dev libvorbis-dev \
           libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev \
           libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev \
           libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev \
@@ -132,6 +130,14 @@ jobs:
       run: |
         export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/sdl3-local/lib/pkgconfig"
         make release -j$(nproc)
+    - name: Build Linux update launcher
+      if: vars.QLA_PUBLIC_KEY != ''
+      env:
+        QLA_PUBLIC_KEY: ${{ vars.QLA_PUBLIC_KEY }}
+      run: |
+        cmake -S code/launcher -B build/launcher -DCMAKE_BUILD_TYPE=Release -DQLA_PUBLIC_KEY="$QLA_PUBLIC_KEY"
+        cmake --build build/launcher --target qla-launcher --parallel 4
+        cp build/launcher/qla-launcher "qla-launcher-linux-$BIN_ARCH"
     - name: Package Linux archive
       run: |
         output="build/release-linux-$BIN_ARCH"
@@ -150,18 +156,15 @@ jobs:
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: qla-linux-${{ matrix.arch }}
-        path: qla-*-linux-${{ matrix.arch }}.tar.gz
+        path: |
+          qla-*-linux-${{ matrix.arch }}.tar.gz
+          qla-launcher-linux-${{ matrix.arch }}
         if-no-files-found: error
-
-    # Only x86_64 is required for the Windows and Linux release.
-    - name: Record uploaded Linux release artifact
-      id: release_artifact
-      if: matrix.arch == 'x86_64'
-      run: echo "name=qla-linux-$BIN_ARCH" >> "$GITHUB_OUTPUT"
 
   macos:
     name: macOS ${{ matrix.arch }}
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.windows_only)
+    needs: [version]
+    if: needs.version.outputs.release == 'true' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.windows_only)
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -258,7 +261,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(((github.event_name == 'workflow_dispatch' && inputs.windows_only) || (needs.version.outputs.release == 'true' && github.ref_type != 'tag')) && '[{"platform":"x64","dir":"x64","arch":"x86_64"}]' || '[{"platform":"x64","dir":"x64","arch":"x86_64"},{"platform":"ARM64","dir":"arm64","arch":"arm64"}]') }}
+        include: ${{ fromJSON(((github.event_name == 'workflow_dispatch' && inputs.windows_only)) && '[{"platform":"x64","dir":"x64","arch":"x86_64"}]' || '[{"platform":"x64","dir":"x64","arch":"x86_64"},{"platform":"ARM64","dir":"arm64","arch":"arm64"}]') }}
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -312,6 +315,17 @@ jobs:
     - name: Package Windows archive
       shell: pwsh
       run: ./code/tools/Build-QLA-Release.ps1 -PackageOnly -Platform ${{ matrix.dir }} -Destination .
+    - name: Package standalone Windows launcher
+      if: vars.QLA_PUBLIC_KEY != ''
+      shell: pwsh
+      env:
+        QLA_PUBLIC_KEY: ${{ vars.QLA_PUBLIC_KEY }}
+      run: |
+        cmake -S code/launcher -B build/launcher -A ${{ matrix.platform }} "-DQLA_PUBLIC_KEY=$env:QLA_PUBLIC_KEY"
+        if ($LASTEXITCODE) { exit 1 }
+        cmake --build build/launcher --target qla-launcher --config Release --parallel 4
+        if ($LASTEXITCODE) { exit 1 }
+        Copy-Item build/launcher/Release/qla-launcher.exe qla-launcher-windows-${{ matrix.arch }}.exe
     - name: Collect Windows linker maps
       shell: pwsh
       run: |
@@ -328,16 +342,22 @@ jobs:
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: qla-windows-${{ matrix.arch }}
-        path: qla-*-windows-${{ matrix.arch }}.zip
+        path: |
+          qla-*-windows-${{ matrix.arch }}.zip
+          qla-launcher-windows-${{ matrix.arch }}.exe
         if-no-files-found: error
 
+
   release:
-    name: Draft GitHub release
-    if: github.ref_type == 'tag'
-    needs: [linux, macos, windows]
+    name: Prepare one release for local signing
+    needs: [version, linux, macos, windows]
+    if: github.ref_type == 'tag' || needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    concurrency:
+      group: qla-release-${{ github.sha }}
+      cancel-in-progress: false
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -345,118 +365,47 @@ jobs:
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         pattern: qla-*
-        path: release
+        path: inputs
         merge-multiple: true
-    - name: Create draft with all platform archives
+    - name: Assemble manual downloads and update components
       env:
         GH_TOKEN: ${{ github.token }}
+        QLA_PUBLIC_KEY: ${{ vars.QLA_PUBLIC_KEY }}
+        RESOURCES_ONLY: ${{ vars.QLA_RESOURCES_ONLY_VERSION }}
       run: |
-        version=$(sed -n 's/^#define PRODUCT_VERSION "\(.*\)"/\1/p' code/qcommon/qla_version.h)
-        if [[ -z "$version" || "$GITHUB_REF_NAME" != "v$version" ]]; then
-          echo "::error::Release tag must match PRODUCT_VERSION (v$version)"
-          exit 1
-        fi
-        cd release
-        for arch in x86_64 arm64; do
-          test -s "qla-${version}-linux-$arch.tar.gz"
-          test -s "qla-${version}-macos-$arch.zip"
-          test -s "qla-${version}-windows-$arch.zip"
-        done
-        sha256sum qla-${version}-* > SHA256SUMS.txt
-        if gh release view "$GITHUB_REF_NAME" --json isDraft,assets > "$RUNNER_TEMP/qla-release.json"; then
-          if [[ $(jq -r .isDraft "$RUNNER_TEMP/qla-release.json") == true ]]; then
-            gh release upload "$GITHUB_REF_NAME" --clobber qla-${version}-* SHA256SUMS.txt
-          else
-            echo "Release $GITHUB_REF_NAME is already published. Keeping stored archives."
-            to_upload=()
-            for asset in qla-${version}-*; do
-              if jq -e --arg name "$asset" '.assets[] | select(.name == $name)' "$RUNNER_TEMP/qla-release.json" >/dev/null; then
-                echo "Keeping $asset"
-              else
-                to_upload+=("$asset")
-              fi
-            done
-            if ((${#to_upload[@]})); then
-              gh release upload "$GITHUB_REF_NAME" "${to_upload[@]}"
-            fi
-          fi
-        else
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
-            --title "QLA $version" qla-${version}-* SHA256SUMS.txt
-        fi
-
-  publish:
-    name: Publish Windows and Linux release
-    needs: [version, linux, windows]
-    if: ${{ always() && needs.version.outputs.release == 'true' && needs.windows.result == 'success' && needs.linux.outputs.release_artifact == 'qla-linux-x86_64' && !cancelled() }}
-    runs-on: ubuntu-24.04
-    concurrency:
-      group: qla-release-${{ needs.version.outputs.version }}
-      cancel-in-progress: false
-    permissions:
-      contents: write
-    steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        persist-credentials: false
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: qla-windows-x86_64
-        path: release
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: ${{ needs.linux.outputs.release_artifact }}
-        path: release
-    - name: Publish the Windows and Linux archives
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
+        set -euo pipefail
         version=$(awk -F'"' '/^#define PRODUCT_VERSION / { print $2; exit }' code/qcommon/qla_version.h)
-        expected="${{ needs.version.outputs.version }}"
-        if [[ -z "$version" || "$version" != "$expected" ]]; then
-          echo "::error::PRODUCT_VERSION ($version) does not match the version selected for release ($expected)"
+        [[ "$version" =~ ^[0-9A-Za-z][0-9A-Za-z.-]*$ ]]
+        tag="v$version"
+        if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
+          echo "::error::Release tag must match PRODUCT_VERSION"
           exit 1
         fi
-        win="qla-${version}-windows-x86_64.zip"
-        lin="qla-${version}-linux-x86_64.tar.gz"
-        test -s "release/$win"
-        test -s "release/$lin"
-        tag="v${version}"
-        notes=$(printf '%s\n' \
-          "QLA ${version}" \
-          "" \
-          "- Windows x64: ${win}" \
-          "- Linux x86_64: ${lin}")
-        cd release
-        if ! gh release view "$tag" --json isDraft,assets > "$RUNNER_TEMP/qla-release.json"; then
-          sha256sum "$win" "$lin" > SHA256SUMS.txt
-          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "QLA $version" \
-            --notes "$notes" "$win" "$lin" SHA256SUMS.txt
-          echo "Published $tag"
-          exit 0
+        if [[ -z "$QLA_PUBLIC_KEY" ]]; then
+          echo "::error::Configure QLA_PUBLIC_KEY before preparing a signed release"
+          exit 1
         fi
-        echo "Release $tag already exists. Keeping stored archives."
-        gh release edit "$tag" --latest --prerelease=false --title "QLA $version" --notes "$notes"
-        missing=()
-        for asset in "$win" "$lin"; do
-          if jq -e --arg name "$asset" '.assets[] | select(.name == $name)' "$RUNNER_TEMP/qla-release.json" >/dev/null; then
-            echo "Keeping $asset"
-          else
-            missing+=("$asset")
-          fi
-        done
-        if ((${#missing[@]})); then
-          gh release upload "$tag" "${missing[@]}"
+        options=()
+        if [[ "$RESOURCES_ONLY" == "$version" ]]; then
+          python -m pip install 'cryptography>=41'
+          gh release download --dir previous -p 'manifest.json*' -p 'qla-windows-*.zip' -p 'qla-linux-*.tar.gz' -p 'qla-launcher-windows-*.exe' -p 'qla-launcher-linux-*'
+          options+=(--previous previous)
         fi
-        sums_missing=0
-        if ! jq -e '.assets[] | select(.name == "SHA256SUMS.txt")' "$RUNNER_TEMP/qla-release.json" >/dev/null; then
-          sums_missing=1
+        python -B code/launcher/release.py --version "$version" --repo "$GITHUB_REPOSITORY" prepare \
+          --source inputs --out release --serial "$GITHUB_RUN_NUMBER" "${options[@]}"
+        (export LC_ALL=C; cd release && sha256sum * > ../draft-checksums.txt)
+        echo "Draft checksum digest for local signing:" >> "$GITHUB_STEP_SUMMARY"
+        sha256sum draft-checksums.txt >> "$GITHUB_STEP_SUMMARY"
+        if gh release view "$tag" --json isDraft > "$RUNNER_TEMP/previous.json"; then
+          echo "::error::Release already exists. Refusing to replace reviewed assets."
+          exit 1
         fi
-        if ((${#missing[@]} || sums_missing)); then
-          work="$RUNNER_TEMP/qla-sums"
-          rm -rf "$work"
-          mkdir -p "$work"
-          gh release download "$tag" --dir "$work" --pattern "$win" --pattern "$lin"
-          (cd "$work" && sha256sum "$win" "$lin" > SHA256SUMS.txt)
-          gh release upload "$tag" --clobber "$work/SHA256SUMS.txt"
-        fi
+        gh release create "$tag" --draft --target "$GITHUB_SHA" --title "QLA $version" \
+          --notes-file release-notes.md release/*
+    - name: Downloadable copy for offline signing
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: QLA-signing-input
+        path: release/
+        compression-level: 0
+        if-no-files-found: error

@@ -1,0 +1,39 @@
+name: QLA launcher checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'code/launcher/**'
+      - '.github/workflows/launcher.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxkbcommon-dev libxtst-dev libxss-dev
+      - name: Configure with disposable public key
+        shell: bash
+        run: |
+          python -m pip install 'cryptography>=44'
+          key=$(python -c 'from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K; print(K.generate().public_key().public_bytes_raw().hex())')
+          cmake -S code/launcher -B build/launcher -DCMAKE_BUILD_TYPE=Release -DQLA_PUBLIC_KEY="$key"
+      - run: cmake --build build/launcher --config Release --parallel 4
+      - name: Test signed updates
+        shell: bash
+        run: |
+          tests=build/launcher/launcher-tests
+          if [[ "$RUNNER_OS" == Windows ]]; then tests=build/launcher/Release/launcher-tests.exe; fi
+          python -B code/launcher/test_release.py
+          python -B code/launcher/test_updates.py "$tests"
+          SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software "$tests" --ui-test

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="72" viewBox="0 0 360 72" role="img" aria-label="Скачать лаунчер QLA · Windows x64 ZIP">
+  <rect x="1" y="1" width="358" height="70" rx="14" fill="#191a1e" stroke="#595a60"/>
+  <g fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M37 20v21m-9-9 9 9 9-9M24 43v6h26v-6"/>
+  </g>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="70" y="33" font-size="20" font-weight="700" fill="#fff">Скачать лаунчер QLA</text>
+    <text x="71" y="53" font-size="13" letter-spacing="1.5" fill="#cbccd1">WINDOWS x64 · ZIP</text>
+  </g>
+</svg>

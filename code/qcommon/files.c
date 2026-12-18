@@ -2958,30 +2958,6 @@ void FS_CheckQ3AStockPaks(void) {
 	}
 }
 
-static qboolean fs_offerQ3AImport;
-static qboolean fs_copyQ3A;
-static qboolean fs_askedQ3A;
-
-static void FS_OfferQ3AImport(const pack_t* pak) {
-	char dir[MAX_OSPATH], dest[MAX_OSPATH];
-
-	if (!fs_offerQ3AImport || !FS_ValidQ3ALocalPak(pak) ||
-	    Com_sprintf(dir, sizeof(dir), "%s%cq3a", fs_basepath->string, PATH_SEP) >= sizeof(dir) ||
-	    Com_sprintf(dest, sizeof(dest), "%s%c%s.pk3", dir, PATH_SEP, pak->pakBasename) >= sizeof(dest) ||
-	    FS_FileInPathExists(dest)) {
-		return;
-	}
-	if (!fs_askedQ3A) {
-		fs_askedQ3A = qtrue;
-		fs_copyQ3A = Sys_Dialog(DT_YES_NO, va("Copy standard Quake III Arena packs and maps from baseq3 to %s? "
-		                                     "Original files will be kept.", dir), "QLA map import") == DR_YES;
-	}
-	if (fs_copyQ3A && (!FS_ImportPathAllowed(dir) || !Sys_Mkdir(dir) || !FS_ImportFile(pak->pakFilename, dest))) {
-		Com_Printf("WARNING: Could not copy %s to %s. Retry on the next launch or set fs_q3aPakPath.\n",
-		           pak->pakFilename, dir);
-	}
-}
-
 void FS_AddGameDirectory(const char* path, const char* dir) {
 	searchpath_t* sp;
 	searchpath_t* search;
@@ -3042,8 +3018,7 @@ void FS_AddGameDirectory(const char* path, const char* dir) {
 		}
 
 		if (pakwhich) {
-			if (!fs_offerQ3AImport && !Q_stricmp(dir, BASEGAME_DIR) &&
-			    FS_Q3APakIndex(pakfiles[pakfilesi], ".pk3") >= 0) {
+			if (!Q_stricmp(dir, BASEGAME_DIR) && FS_Q3APakIndex(pakfiles[pakfilesi], ".pk3") >= 0) {
 				pakfilesi++;
 				continue;
 			}
@@ -3061,12 +3036,9 @@ void FS_AddGameDirectory(const char* path, const char* dir) {
 			}
 
 			// Old mixed installations must not leak Q3A maps into the normal search path.
-			if (!Q_stricmp(dir, BASEGAME_DIR) && (pak->q3aMaps || FS_Q3APakIndex(pak->pakBasename, "") >= 0) &&
+			if (!Q_stricmp(dir, BASEGAME_DIR) && pak->q3aMaps &&
 			    Q_stricmp(pak->pakBasename, "pak00") && Q_stricmp(pak->pakBasename, ENGINE_CONTENT_PAKNAME) &&
 			    !FS_IsGamecodePak(pak->pakBasename)) {
-				if (!FS_FilenameCompare(path, fs_basepath->string) || !FS_FilenameCompare(path, fs_homepath->string)) {
-					FS_OfferQ3AImport(pak);
-				}
 				FS_FreePak(pak);
 				pakfilesi++;
 				continue;
@@ -3572,10 +3544,6 @@ static void FS_Startup(const char* gameName) {
 	fs_basegame = Cvar_Get("fs_basegame", "", CVAR_INIT);
 	Cvar_Get("fs_skipWorkshop", "0", CVAR_INIT);
 	q3aPakPath = Cvar_Get("fs_q3aPakPath", "", CVAR_ARCHIVE | CVAR_PROTECTED);
-	if (!fs_homepath) {
-		fs_offerQ3AImport = !Cvar_VariableString("fs_homepath")[0] && !Cvar_VariableString("com_homepath")[0] &&
-		                    !Cvar_VariableIntegerValue("dedicated") && !q3aPakPath->string[0];
-	}
 	homePath = Cvar_VariableString("com_homepath")[0] ? Sys_DefaultHomePath() : NULL;
 	if (!homePath || !homePath[0]) {
 		homePath = fs_basepath->string;
@@ -3652,7 +3620,6 @@ static void FS_Startup(const char* gameName) {
 		}
 	}
 
-	fs_offerQ3AImport = qfalse;
 	Cmd_AddCommand("path", FS_Path_f);
 	Cmd_AddCommand("dir", FS_Which_f);
 	Cmd_AddCommand("fdir", FS_NewDir_f);
