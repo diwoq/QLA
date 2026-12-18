@@ -12,10 +12,10 @@
 
 ```bat
 git submodule update --init --recursive
-Build-QLA-Release.cmd
+code\tools\Build-QLA-Release.cmd
 ```
 
-Скрипт собирает Release и сохраняет ZIP в `build/packages/`. Для повторной упаковки готовой сборки запустите `Build-QLA-Release.cmd -PackageOnly`. Обе команды оставляют установленную игру без изменений.
+Скрипт собирает Release и сохраняет ZIP в `build/packages/`. Для повторной упаковки готовой сборки запустите `code\tools\Build-QLA-Release.cmd -PackageOnly`. Обе команды оставляют установленную игру без изменений.
 
 Зависимости, команды сборки и упаковки для Linux и macOS приведены в [сценарии сборки](../.github/workflows/build.yml).
 
@@ -27,7 +27,7 @@ Build-QLA-Release.cmd
 
 При адаптации клиента Quake III Arena для сравнения поведения используются OSP2-BE, BaseQ3A, Q3A51 и Ratmod.
 
-Команда `qla.exe --version` показывает [версию QLA](../code/qcommon/qla_version.h) и [ревизию Quake Zero](../code/qcommon/upstream_version.h). См. [историю слияний](agents/UPSTREAM-LOG.md).
+Команда `qla.exe --version` показывает [версию QLA](../code/qcommon/qla_version.h) и [ревизию Quake Zero](../code/qcommon/upstream_version.h).
 
 ## Совместимость
 
@@ -45,4 +45,4 @@ Build-QLA-Release.cmd
 
 ## Планы
 
-В [чек-листе Q3A](../Q3A-CHECKLIST.md) отмечены результаты игровых проверок и открытые задачи, включая серверы с `sv_pure 1`, загрузку карт и просмотр демо. Подробности реализации собраны в [плане поддержки протокола 68](../Q3A-68-PLAN.md).
+В планах проверить подключение к серверам с `sv_pure 1`, загрузку карт и просмотр демо в Q3A.

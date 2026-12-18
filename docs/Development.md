@@ -12,10 +12,10 @@ For Windows x64, install the Visual Studio C++ build tools, Python 3 and the pro
 
 ```bat
 git submodule update --init --recursive
-Build-QLA-Release.cmd
+code\tools\Build-QLA-Release.cmd
 ```
 
-The script builds Release and writes a ZIP to `build/packages/`. Run `Build-QLA-Release.cmd -PackageOnly` to repack an existing build. Neither command installs the game.
+The script builds Release and writes a ZIP to `build/packages/`. Run `code\tools\Build-QLA-Release.cmd -PackageOnly` to repack an existing build. Neither command installs the game.
 
 See the [build workflow](../.github/workflows/build.yml) for Linux and macOS dependencies, build commands and packaging steps.
 
@@ -27,7 +27,7 @@ The four modules (including `ui` and `qagame`) ship in `baseq3/iobin.pk3`. QLA a
 
 OSP2-BE, BaseQ3A, Q3A51 and Ratmod serve as references for Quake III Arena client behavior.
 
-Run `qla.exe --version` to check the [QLA version](../code/qcommon/qla_version.h) and [Quake Zero revision](../code/qcommon/upstream_version.h). See the [merge history](agents/UPSTREAM-LOG.md).
+Run `qla.exe --version` to check the [QLA version](../code/qcommon/qla_version.h) and [Quake Zero revision](../code/qcommon/upstream_version.h).
 
 ## Compatibility
 
@@ -45,4 +45,4 @@ Empty cells have no recorded status.
 
 ## Roadmap
 
-The [Q3A checklist](../Q3A-CHECKLIST.md) tracks in-game verification, including pure servers, map downloads and demo playback. The [protocol 68 plan](../Q3A-68-PLAN.md) covers implementation details. Both documents are in Russian.
+Planned Q3A tests cover connections to servers with `sv_pure 1`, map downloads and demo playback.

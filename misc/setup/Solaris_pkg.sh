@@ -63,10 +63,10 @@ if [ -d ${BUILD_DIR} ]; then
         ${CAT} ${PKG_SRC_DIR}/prototype.template > ${PKG_SRC_DIR}/prototype
 
 	${INSTALL_DATA} ${MOUNT_DIR}/COPYING.txt ${PKG_SRC_DIR}/copyright
-	for EXEC_READ in README id-readme.txt
+	for EXEC_READ in README.md docs/id-readme.txt
 	do
 		if [ -f ${MOUNT_DIR}/${EXEC_READ} ]; then
-			${INSTALL_DATA} ${MOUNT_DIR}/${EXEC_READ} ${PKG_BUILD_DIR}/${EXEC_READ}
+			${INSTALL_DATA} ${MOUNT_DIR}/${EXEC_READ} ${PKG_BUILD_DIR}/${EXEC_READ##*/}
 		fi
 	done
 
