@@ -18,7 +18,9 @@ QLA добавляет в клиент Quake Live поддержку серве�
 
 Для QLA нужны легально приобретённые копии Quake Live и Quake III Arena. Оригинальные ресурсы игр в комплект не входят.
 
-**[Скачать QLA](https://github.com/diwoq/QLA/releases)** · [Установка](docs/Documentation.ru.md#установка) · [Требования](docs/Documentation.ru.md#требования)
+В разделе **Assets** выберите архив с окончанием `windows-x86_64.zip` для Windows x64 или `linux-x86_64.tar.gz` для Linux x86_64.
+
+**[Скачать QLA](https://github.com/diwoq/QLA/releases/latest)** · [Установка](docs/Documentation.ru.md#установка) · [Требования](docs/Documentation.ru.md#требования)
 
 ## О проекте
 

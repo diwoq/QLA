@@ -18,7 +18,9 @@ QLA extends the Quake Live client to support Quake III Arena servers, bringing i
 
 QLA requires legally acquired copies of Quake Live and Quake III Arena. Original game assets are not included.
 
-**[Download QLA](https://github.com/diwoq/QLA/releases)** · [Installation](docs/Documentation.md#installation) · [Requirements](docs/Documentation.md#requirements)
+Under **Assets**, choose the `windows-x86_64.zip` archive for Windows x64 or the `linux-x86_64.tar.gz` archive for Linux x86_64.
+
+**[Download QLA](https://github.com/diwoq/QLA/releases/latest)** · [Installation](docs/Documentation.md#installation) · [Requirements](docs/Documentation.md#requirements)
 
 ## Project
 
