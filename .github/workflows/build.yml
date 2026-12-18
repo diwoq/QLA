@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       windows_only:
@@ -82,8 +80,11 @@ jobs:
 
   linux:
     name: Linux ${{ matrix.arch }}
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
+    needs: [version]
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || needs.version.outputs.release == 'true'
     runs-on: ${{ matrix.runner }}
+    outputs:
+      release_artifact: ${{ steps.release_artifact.outputs.name }}
     strategy:
       fail-fast: false
       matrix:
@@ -151,6 +152,12 @@ jobs:
         name: qla-linux-${{ matrix.arch }}
         path: qla-*-linux-${{ matrix.arch }}.tar.gz
         if-no-files-found: error
+
+    # Only x86_64 is required for the Windows and Linux release.
+    - name: Record uploaded Linux release artifact
+      id: release_artifact
+      if: matrix.arch == 'x86_64'
+      run: echo "name=qla-linux-$BIN_ARCH" >> "$GITHUB_OUTPUT"
 
   macos:
     name: macOS ${{ matrix.arch }}
@@ -381,7 +388,7 @@ jobs:
   publish:
     name: Publish Windows and Linux release
     needs: [version, linux, windows]
-    if: ${{ always() && needs.version.outputs.release == 'true' && needs.windows.result == 'success' && needs.linux.result != 'cancelled' && needs.linux.result != 'skipped' && !cancelled() }}
+    if: ${{ always() && needs.version.outputs.release == 'true' && needs.windows.result == 'success' && needs.linux.outputs.release_artifact == 'qla-linux-x86_64' && !cancelled() }}
     runs-on: ubuntu-24.04
     concurrency:
       group: qla-release-${{ needs.version.outputs.version }}
@@ -398,7 +405,7 @@ jobs:
         path: release
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
-        name: qla-linux-x86_64
+        name: ${{ needs.linux.outputs.release_artifact }}
         path: release
     - name: Publish the Windows and Linux archives
       env:
