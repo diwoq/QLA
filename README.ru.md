@@ -2,7 +2,7 @@
 
 <img align="left" src="docs/qla.png" width="96" alt="">
 
-# QLA
+### QLA
 
 Подключайтесь к серверам Quake III Arena из Quake Live с привычным интерфейсом и настройками.
 

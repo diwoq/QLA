@@ -2,7 +2,7 @@
 
 <img align="left" src="docs/qla.png" width="96" alt="">
 
-# QLA
+### QLA
 
 Connect to Quake III Arena servers from Quake Live with the interface and settings you already use.
 
