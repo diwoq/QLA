@@ -86,7 +86,7 @@ git merge-base --is-ancestor 2d98a23 HEAD
 [Build-QLA-Release.cmd](../code/tools/Build-QLA-Release.cmd) собирает Release x64 и создаёт тестовый ZIP в `build/packages/`. Для повторной упаковки без сборки есть `-PackageOnly`. Локальная установка выполняется отдельно через `code/tools/Build-QLA-Local.cmd`.
 
 
-- [ ] Обновить `Makefile`, `make-macosx-app.sh`, `misc/msvc/`, `code/tools/Build-QLA-Local.cmd`, ресурсы Windows, манифесты и метаданные macOS. Проверить все конфигурации и обе версии рендерера.
+- [ ] Обновить `Makefile`, `code/tools/make-macosx-app.sh`, `misc/msvc/`, `code/tools/Build-QLA-Local.cmd`, ресурсы Windows, манифесты и метаданные macOS. Проверить все конфигурации и обе версии рендерера.
 - [x] Вместе с переименованием конфига в `content/pak01/` изменить команду загрузки в `code/qcommon/common.c` и пересобрать пакет.
 - [ ] В GitHub Actions обновить пути сборки, проверку запуска, упаковку, контрольные суммы и загрузку релизов. Проверить архивы из чистой сборки.
 - [ ] Перед публикацией тега `v0.0.1-alpha-1` проверить пересечения с унаследованными тегами.

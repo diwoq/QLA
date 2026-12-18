@@ -228,7 +228,7 @@ jobs:
         tar -xf MoltenVK-macos.tar "$library" MoltenVK/LICENSE
         cp "$library" "$output/"
         cp MoltenVK/LICENSE "$output/MoltenVK-LICENSE.txt"
-        PREBUILT_IOBIN_PK3="$output/baseq3/iobin.pk3" ./make-macosx-app.sh release "$BIN_ARCH"
+        PREBUILT_IOBIN_PK3="$output/baseq3/iobin.pk3" ./code/tools/make-macosx-app.sh release "$BIN_ARCH"
 
         app="$output/QLA.app"
         cp COPYING.txt "$app/Contents/Resources/"
