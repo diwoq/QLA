@@ -475,6 +475,12 @@ static uint32_t DecompressIDATs(struct BufferedFile* BF, uint8_t** Buffer, uint3
         }
     }
 
+    if (CompressedDataLength <= PNG_ZlibHeader_Size + PNG_ZlibCheckValue_Size) {
+        PNG_Free(CompressedData);
+
+        return (-1);
+    }
+
     puffSrc = CompressedData + PNG_ZlibHeader_Size;
 
     if (ExpectedLength && ri.Inflate && (CompressedDataLength > PNG_ZlibHeader_Size + PNG_ZlibCheckValue_Size)) {
@@ -1421,7 +1427,8 @@ static void R_DecodePNGInternal(const char* name, byte* fileData, int fileLen, b
     IHDR_Width = BigLong(IHDR->Width);
     IHDR_Height = BigLong(IHDR->Height);
 
-    if (!((IHDR_Width > 0) && (IHDR_Height > 0)) || IHDR_Width > INT_MAX / Q3IMAGE_BYTESPERPIXEL / IHDR_Height) {
+    if (!((IHDR_Width > 0) && (IHDR_Height > 0)) || IHDR_Width > INT_MAX / Q3IMAGE_BYTESPERPIXEL / IHDR_Height ||
+        (uint64_t)IHDR_Width * IHDR_Height * Q3IMAGE_BYTESPERPIXEL > 0x10000000) {
         CloseBufferedFile(ThePNG);
 
         if (!PNG_IsWorker()) {
@@ -1468,6 +1475,12 @@ static void R_DecodePNGInternal(const char* name, byte* fileData, int fileLen, b
         }
 
         if (ChunkHeaderLength % 3) {
+            CloseBufferedFile(ThePNG);
+
+            return;
+        }
+
+        if (ChunkHeaderLength > 256 * 3) {
             CloseBufferedFile(ThePNG);
 
             return;
@@ -1609,6 +1622,12 @@ static void R_DecodePNGInternal(const char* name, byte* fileData, int fileLen, b
 
     DecompressedDataLength = DecompressIDATs(ThePNG, &DecompressedData, ExpectedIDATLength(IHDR, IHDR_Width, IHDR_Height));
     if (!(DecompressedDataLength && DecompressedData)) {
+        CloseBufferedFile(ThePNG);
+
+        return;
+    }
+    if (DecompressedDataLength != ExpectedIDATLength(IHDR, IHDR_Width, IHDR_Height)) {
+        PNG_Free(DecompressedData);
         CloseBufferedFile(ThePNG);
 
         return;

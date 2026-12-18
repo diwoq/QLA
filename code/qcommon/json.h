@@ -79,11 +79,19 @@ static const char* JSON_SkipString(const char* json, const char* jsonEnd) {
 }
 
 static const char* JSON_SkipStruct(const char* json, const char* jsonEnd) {
-    json = JSON_SkipSeparators(json + 1, jsonEnd);
-    while (json < jsonEnd && !IS_STRUCT_CLOSE(*json))
-        json = JSON_SkipValueAndSeparators(json, jsonEnd);
+    int depth = 0;
 
-    return (json + 1 > jsonEnd) ? jsonEnd : json + 1;
+    for (; json < jsonEnd; json++) {
+        if (*json == '"') {
+            json = JSON_SkipString(json, jsonEnd) - 1;
+        } else if (IS_STRUCT_OPEN(*json)) {
+            depth++;
+        } else if (IS_STRUCT_CLOSE(*json) && --depth == 0) {
+            return json + 1;
+        }
+    }
+
+    return jsonEnd;
 }
 
 static const char* JSON_SkipValue(const char* json, const char* jsonEnd) {
@@ -196,7 +204,10 @@ unsigned int JSON_ValueGetType(const char* json, const char* jsonEnd) {
 unsigned int JSON_ValueGetString(const char* json, const char* jsonEnd, char* outString, unsigned int stringLen) {
     const char *stringEnd, *stringStart;
 
-    if (!json) {
+    if (!stringLen)
+        return 0;
+
+    if (!json || json >= jsonEnd) {
         *outString = '\0';
         return 0;
     }
@@ -211,8 +222,13 @@ unsigned int JSON_ValueGetString(const char* json, const char* jsonEnd, char* ou
     if (*stringStart == '"')
         stringStart++;
 
-    if (*(stringEnd - 1) == '"')
+    if (stringEnd > stringStart && *(stringEnd - 1) == '"')
         stringEnd--;
+
+    if (stringEnd <= stringStart) {
+        *outString = '\0';
+        return 0;
+    }
 
     stringLen--;
     if (stringLen > stringEnd - stringStart)

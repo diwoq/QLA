@@ -1098,6 +1098,7 @@ static void CG_TeamConfig(void) {
 static void CG_AutoAction(void) {
     qboolean live;
     qtime_t now;
+    char map[MAX_QPATH];
 
     if (cg.demoPlayback || !cg.snap || !ch_autoStats.integer) {
         return;
@@ -1117,7 +1118,8 @@ static void CG_AutoAction(void) {
     }
     cg.autoActionEnded = qtrue;
     trap_RealTime(&now);
-    trap_SendConsoleCommand(va("condump stats/%s-%04i%02i%02i-%02i%02i%02i.txt\n", cgs.mapname,
+    CG_SafeFileName(cgs.mapname, map, sizeof(map), qtrue);
+    trap_SendConsoleCommand(va("condump stats/%s-%04i%02i%02i-%02i%02i%02i.txt\n", map[0] ? map : "match",
                                now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour,
                                now.tm_min, now.tm_sec));
 }

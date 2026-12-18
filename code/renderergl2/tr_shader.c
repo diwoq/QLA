@@ -2941,7 +2941,7 @@ static long LoadShaderBuffers(char** files, int numFiles, char** buffers, qboole
         if (materials) {
             char* ext;
 
-            if ((ext = strrchr(filename, '.'))) {
+            if ((ext = strrchr(filename, '.')) && (size_t)(ext - filename) + sizeof(".mtr") <= sizeof(filename)) {
                 strcpy(ext, ".mtr");
             }
 

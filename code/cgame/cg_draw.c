@@ -3860,7 +3860,7 @@ static void CG_DrawSpecItemTimers(void) {
 	red = blue = last = 0;
 	for (i = 0; i < MAX_SPEC_ITEM_TIMERS; i++) {
 		timer = &cg.specItemTimers[i];
-		if (!timer->entityNum) {
+		if (!timer->entityNum || timer->itemIndex <= 0 || timer->itemIndex >= bg_numItems) {
 			continue;
 		}
 		item = &bg_itemlist[timer->itemIndex];

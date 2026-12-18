@@ -69,6 +69,7 @@ static int GLimp_Api(void) {
 
 cvar_t* r_allowSoftwareGL;
 cvar_t* r_centerWindow;
+cvar_t* r_monitor;
 cvar_t* r_sdlDriver;
 cvar_t* r_preferOpenGLES;
 
@@ -362,6 +363,51 @@ static void GLimp_ClearProcAddresses(void) {
 #undef GLE
 }
 
+static SDL_DisplayID GLimp_ChosenDisplay(void) {
+    SDL_DisplayID* displays;
+    SDL_DisplayID chosen = 0;
+    int count = 0;
+
+    if (!r_monitor || r_monitor->integer <= 0) {
+        return 0;
+    }
+    displays = SDL_GetDisplays(&count);
+    if (displays && r_monitor->integer <= count) {
+        chosen = displays[r_monitor->integer - 1];
+    }
+    SDL_free(displays);
+    return chosen;
+}
+
+void GLimp_MonitorList_f(void) {
+    SDL_DisplayID* displays;
+    SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+    SDL_DisplayID current = SDL_window ? SDL_GetDisplayForWindow(SDL_window) : 0;
+    int count = 0, i;
+
+    displays = SDL_GetDisplays(&count);
+    for (i = 0; displays && i < count; i++) {
+        const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(displays[i]);
+        const char* name = SDL_GetDisplayName(displays[i]);
+
+        ri.Printf(PRINT_ALL, "%d: %s, %dx%d @ %.0f Hz%s%s\n", i + 1, name ? name : "?", mode ? mode->w : 0,
+                  mode ? mode->h : 0, mode ? mode->refresh_rate : 0.0f, displays[i] == primary ? " (primary)" : "",
+                  displays[i] == current ? " (in use)" : "");
+    }
+    SDL_free(displays);
+    if (count <= 0) {
+        ri.Printf(PRINT_ALL, "no monitors found\n");
+        return;
+    }
+    if (r_monitor && r_monitor->integer > count) {
+        ri.Printf(PRINT_ALL, "r_monitor %d: there is no monitor %d, plays on the monitor the window is on\n",
+                  r_monitor->integer, r_monitor->integer);
+    } else {
+        ri.Printf(PRINT_ALL, "r_monitor %d: %s\n", r_monitor ? r_monitor->integer : 0,
+                  r_monitor && r_monitor->integer > 0 ? "plays on that monitor" : "plays on the monitor the window is on");
+    }
+}
+
 static qboolean GLimp_PointOnDisplay(const SDL_Point* point) {
     int count = 0, i;
     SDL_DisplayID* displays = SDL_GetDisplays(&count);
@@ -521,6 +567,9 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
         else
             ri.Printf(PRINT_DEVELOPER, "SDL_GetDisplayForWindow() failed: %s\n", SDL_GetError());
     }
+    if (GLimp_ChosenDisplay()) {
+        display = GLimp_ChosenDisplay();
+    }
 
     desktop = SDL_GetDesktopDisplayMode(display);
     if (desktop) {
@@ -638,6 +687,7 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
             SDL_GetNumberProperty(props, "qz.samples", -1) != samples ||
             SDL_GetNumberProperty(props, "qz.stereo", -1) != r_stereoEnabled->integer ||
             SDL_GetNumberProperty(props, "qz.fixed", -1) != fixedFunction ||
+            SDL_GetNumberProperty(props, "qz.monitor", -1) != (r_monitor ? r_monitor->integer : 0) ||
             (fullscreen && (SDL_GetNumberProperty(props, "qz.width", 0) != glConfig.vidWidth ||
                             SDL_GetNumberProperty(props, "qz.height", 0) != glConfig.vidHeight))) {
             SDL_GetWindowPosition(kept, &x, &y);
@@ -645,6 +695,26 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
             kept = NULL;
         } else {
             ri.Printf(PRINT_ALL, "...keeping the window\n");
+        }
+    }
+
+    if (!kept && GLimp_ChosenDisplay()) {
+        SDL_DisplayID chosen = GLimp_ChosenDisplay();
+        SDL_Rect bounds;
+
+        if (fullscreen) {
+            x = SDL_WINDOWPOS_CENTERED_DISPLAY(chosen);
+            y = SDL_WINDOWPOS_CENTERED_DISPLAY(chosen);
+        } else if (SDL_GetDisplayBounds(chosen, &bounds)) {
+            SDL_Point at;
+
+            at.x = x;
+            at.y = y;
+            if (r_centerWindow->integer || SDL_WINDOWPOS_ISUNDEFINED(x) || SDL_WINDOWPOS_ISUNDEFINED(y) ||
+                SDL_WINDOWPOS_ISCENTERED(x) || SDL_WINDOWPOS_ISCENTERED(y) || !SDL_PointInRect(&at, &bounds)) {
+                x = bounds.x + (bounds.w - glConfig.vidWidth) / 2;
+                y = bounds.y + (bounds.h - glConfig.vidHeight) / 2;
+            }
         }
     }
 
@@ -954,6 +1024,7 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
         SDL_SetNumberProperty(props, "qz.samples", samples);
         SDL_SetNumberProperty(props, "qz.stereo", r_stereoEnabled->integer);
         SDL_SetNumberProperty(props, "qz.fixed", fixedFunction);
+        SDL_SetNumberProperty(props, "qz.monitor", r_monitor ? r_monitor->integer : 0);
         SDL_SetNumberProperty(props, "qz.width", glConfig.vidWidth);
         SDL_SetNumberProperty(props, "qz.height", glConfig.vidHeight);
     }
@@ -1168,6 +1239,8 @@ static void GLimp_InitCvars(void) {
     r_allowSoftwareGL = ri.Cvar_Get("r_allowSoftwareGL", "0", CVAR_LATCH);
     r_sdlDriver = ri.Cvar_Get("r_sdlDriver", "", CVAR_ROM);
     r_centerWindow = ri.Cvar_Get("r_centerWindow", "0", CVAR_ARCHIVE | CVAR_LATCH);
+    r_monitor = ri.Cvar_Get("r_monitor", "0", CVAR_ARCHIVE | CVAR_LATCH);
+    ri.Cvar_CheckRange(r_monitor, 0, 16, qtrue);
     r_preferOpenGLES = ri.Cvar_Get("r_preferOpenGLES", "-1", CVAR_ARCHIVE | CVAR_LATCH);
 
 }

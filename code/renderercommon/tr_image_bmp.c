@@ -146,15 +146,14 @@ void R_LoadBMP(const char* name, byte** pic, int* width, int* height) {
 
     columns = bmpHeader.width;
     rows = bmpHeader.height;
-    if (rows < 0)
+    if (rows < 0 && rows != INT_MIN)
         rows = -rows;
-    numPixels = columns * rows;
 
-    if (columns <= 0 || !rows || numPixels > 0x1FFFFFFF
-        || ((numPixels * 4) / columns) / 4 != rows) {
+    if (columns <= 0 || rows <= 0 || (uint64_t)columns * (uint64_t)rows * 4 > 0x10000000) {
         ri.Error(ERR_DROP, "LoadBMP: %s has an invalid image size", name);
     }
-    if (buf_p + numPixels * bmpHeader.bitsPerPixel / 8 > end) {
+    numPixels = (unsigned)columns * (unsigned)rows;
+    if ((uint64_t)numPixels * bmpHeader.bitsPerPixel / 8 > (uint64_t)(end - buf_p)) {
         ri.Error(ERR_DROP, "LoadBMP: file truncated (%s)", name);
     }
 

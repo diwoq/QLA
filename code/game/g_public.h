@@ -70,7 +70,7 @@ typedef struct gclient_s gclient_t;
 typedef struct {
      void    (*trap_SendConsoleCommand)(const char *text);
      int     (*trap_RealTime)(qtime_t *qtime);
-     void    (*trap_Printf)(const char *fmt, ...);
+     void    (*trap_Printf)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
      void    *_unused_03;
      int     (*trap_FS_Write)(const void *buf, int len, fileHandle_t f);
      void    *_unused_05;
@@ -78,7 +78,7 @@ typedef struct {
      void    *_unused_07;
      int     (*trap_FS_FOpenFile)(const char *name, fileHandle_t *f, fsMode_t mode);
      void    (*trap_FS_FCloseFile)(fileHandle_t f);
-     void    (*trap_Error)(const char *fmt, ...);
+     void    (*trap_Error)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
      float   (*trap_Cvar_VariableValue)(const char *name);
      void    (*trap_Cvar_Update)(vmCvar_t *cv);
      void    (*trap_Cvar_VariableStringBuffer)(const char *name, char *buf, int size);

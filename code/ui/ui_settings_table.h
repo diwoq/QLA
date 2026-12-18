@@ -4,6 +4,7 @@ static const stOption_t stOpts_in_joystick_inverted[] = {{"No", "0"}, {"Yes", "1
 static const stOption_t stOpts_r_mode[] = {{"Desktop", "-2"}, {"Custom", "-1"}, {"1024x768", "12"}, {"1152x864", "13"}, {"1280x720", "14"}, {"1280x768", "15"}, {"1280x800", "16"}, {"1280x1024", "17"}, {"1440x900", "18"}, {"1600x900", "19"}, {"1600x1000", "20"}, {"1680x1050", "21"}, {"1600x1200", "22"}, {"1920x1080", "23"}, {"1920x1200", "24"}, {"1920x1440", "25"}, {"2048x1536", "26"}, {"2560x1600", "27"}};
 static const stOption_t stOpts_r_windowedmode[] = {{"Desktop", "-2"}, {"Custom", "-1"}, {"1024x768", "12"}, {"1152x864", "13"}, {"1280x720", "14"}, {"1280x768", "15"}, {"1280x800", "16"}, {"1280x1024", "17"}, {"1440x900", "18"}, {"1600x900", "19"}, {"1600x1000", "20"}, {"1680x1050", "21"}, {"1600x1200", "22"}, {"1920x1080", "23"}, {"1920x1200", "24"}, {"1920x1440", "25"}, {"2048x1536", "26"}, {"2560x1600", "27"}};
 static const stOption_t stOpts_r_fullscreen[] = {{"Windowed", "0"}, {"Fullscreen", "1"}, {"Borderless", "2"}};
+static const stOption_t stOpts_r_monitor[] = {{"Automatic", "0"}, {"Monitor 1", "1"}, {"Monitor 2", "2"}, {"Monitor 3", "3"}, {"Monitor 4", "4"}};
 static const stOption_t stOpts_cg_flagstyle[] = {{"Cloth", "1"}, {"Hologram", "2"}};
 static const stOption_t stOpts_cg_damageplum[] = {{"Off", ""}, {"Splash and Spread (SG GL RL PG BFG)", "sg gl rl pg bfg"}, {"All Weapons", "g mg sg gl rl lg rg pg bfg gh cg ng pl hmg"}};
 static const stOption_t stOpts_cg_damageplumcolorstyle[] = {{"One Color Fade", "1"}, {"Damage Colors", "2"}, {"Weapon Colors", "3"}, {"Custom Color", "4"}};
@@ -383,6 +384,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_VIDEO, "Windowed Mode (Resolution)", "r_windowedmode", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_windowedmode, 18, "Window size when Play Fullscreen is off. Desktop matches your screen; Custom uses r_windowedWidth and r_windowedHeight.", 0},
     {ST_TAB_VIDEO, "Display Refresh", "r_displayrefresh", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_displayrefresh, 4, "Optional display refresh settings.", 0},
     {ST_TAB_VIDEO, "Play Fullscreen", "r_fullscreen", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_fullscreen, 3, "Play QUAKE LIVE windowed, fullscreen, or borderless fullscreen, which alt-tabs instantly and never changes the screen mode.", 0},
+    {ST_TAB_VIDEO, "Monitor", "r_monitor", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_monitor, 5, "Monitor to play on. Automatic uses the one the window is on; /monitorlist shows the number and name of each.", 0},
     {ST_TAB_VIDEO, "Vertical Sync", "r_swapinterval", ST_BOOL, 0.0f, 0.0f, 0.0f, NULL, 0, "Enable VSYNC to eliminate screen tearing. (Restricts the game to 60 FPS)", 0},
     {ST_TAB_VIDEO, "Brightness", "r_gamma", ST_RANGE, 0.5f, 3.0f, 0.1f, NULL, 0, "Overall brightness of the picture. Higher is brighter.", 0},
     {ST_TAB_VIDEO, "Map Overbright Bits", "r_mapoverbrightbits", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_mapoverbrightbits, 3, "Brightness of map textures.", 0},

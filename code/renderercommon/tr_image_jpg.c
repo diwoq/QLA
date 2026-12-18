@@ -116,6 +116,7 @@ void R_DecodeJPG(byte* fileData, int fileLen, byte** pic, int* width, int* heigh
     pixelcount = cinfo.output_width * cinfo.output_height;
 
     if (!cinfo.output_width || !cinfo.output_height ||
+        (uint64_t)cinfo.output_width * cinfo.output_height * 4 > 0x10000000 ||
         ((pixelcount * 4) / cinfo.output_width) / 4 != cinfo.output_height ||
 #ifdef JCS_EXTENSIONS
         pixelcount > 0x1FFFFFFF || cinfo.output_components != 4) {

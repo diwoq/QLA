@@ -1324,6 +1324,7 @@ void R_Register(void) {
     ri.Cmd_AddCommand("screenshotJPEG", R_ScreenShotJPEG_f);
     ri.Cmd_AddCommand("screenshotPNG", R_ScreenShotPNG_f);
     ri.Cmd_AddCommand("gfxinfo", GfxInfo_f);
+    ri.Cmd_AddCommand("monitorlist", GLimp_MonitorList_f);
     ri.Cmd_AddCommand("minimize", GLimp_Minimize);
     ri.Cmd_AddCommand("gfxmeminfo", GfxMemInfo_f);
     ri.Cmd_AddCommand("exportCubemaps", R_ExportCubemaps_f);
@@ -1444,6 +1445,7 @@ void RE_Shutdown(qboolean destroyWindow) {
     ri.Cmd_RemoveCommand("screenshotJPEG");
     ri.Cmd_RemoveCommand("screenshotPNG");
     ri.Cmd_RemoveCommand("gfxinfo");
+    ri.Cmd_RemoveCommand("monitorlist");
     ri.Cmd_RemoveCommand("minimize");
     ri.Cmd_RemoveCommand("gfxmeminfo");
     ri.Cmd_RemoveCommand("exportCubemaps");

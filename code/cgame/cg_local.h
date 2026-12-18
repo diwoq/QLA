@@ -24,6 +24,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../game/bg_public.h"
 #include "cg_public.h"
 
+#define CG_NET_INDEXES 256
+
 #define NUM_OSP_LIGHTNING_STYLES 8
 #define NUM_LIGHTNING_SHADERS (NUM_LIGHTNING_STYLES + NUM_OSP_LIGHTNING_STYLES)
 
@@ -748,7 +750,7 @@ typedef struct {
 
     qboolean autoActionLive;
     qboolean autoActionEnded;
-    centity_t* hookEntities[MAX_CLIENTS];
+    centity_t* hookEntities[CG_NET_INDEXES];
 
     int followKillerTime;
 
@@ -1586,7 +1588,7 @@ typedef struct {
     qhandle_t inlineDrawModel[MAX_MODELS];
     vec3_t inlineModelMidpoints[MAX_MODELS];
 
-    clientInfo_t clientinfo[MAX_CLIENTS];
+    clientInfo_t clientinfo[CG_NET_INDEXES];
 
     char teamChatMsgs[TEAMCHAT_HEIGHT][MAX_STRING_CHARS + 8];
     int teamChatMsgTimes[TEAMCHAT_HEIGHT];
@@ -1653,7 +1655,7 @@ extern centity_t cg_entities[MAX_GENTITIES];
 
 extern unsigned int g_colorWheel[26];
 extern vec3_t g_colorWheelNormalized[26];
-extern weaponInfo_t cg_weapons[MAX_WEAPONS];
+extern weaponInfo_t cg_weapons[CG_NET_INDEXES];
 extern itemInfo_t cg_items[MAX_ITEMS];
 extern markPoly_t cg_markPolys[MAX_MARK_POLYS];
 
@@ -2030,6 +2032,8 @@ const char* CG_ConfigString(int index);
 int CG_Q3AConfigIndex(int index, qboolean fromServer);
 #endif
 const char* CG_Argv(int arg);
+#define CG_ValidTeam(t) ((t) >= TEAM_FREE && (t) < TEAM_NUM_TEAMS ? (t) : TEAM_SPECTATOR)
+void CG_SafeFileName(const char* in, char* out, int size, qboolean folders);
 
 void QDECL CG_Printf(const char* msg, ...) __attribute__((format(printf, 1, 2)));
 void QDECL CG_Error(const char* msg, ...) __attribute__((noreturn, format(printf, 1, 2)));

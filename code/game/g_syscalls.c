@@ -22,7 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "g_local.h"
 
 void trap_Print(const char* text) {
-    imports->trap_Printf(text);
+    imports->trap_Printf("%s", text);
 }
 
 void trap_Printf(const char* fmt, ...) {
@@ -31,7 +31,7 @@ void trap_Printf(const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    imports->trap_Printf(buf);
+    imports->trap_Printf("%s", buf);
 }
 
 void trap_Error(const char* fmt, ...) {
@@ -40,7 +40,7 @@ void trap_Error(const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    imports->trap_Error(buf);
+    imports->trap_Error("%s", buf);
     exit(1);
 }
 

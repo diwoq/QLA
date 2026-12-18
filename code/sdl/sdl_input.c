@@ -47,6 +47,14 @@ static qboolean mouseActive = qfalse;
 static cvar_t* in_mouse = NULL;
 static cvar_t* in_mouseMode = NULL;
 static cvar_t* in_nograb;
+static cvar_t* in_focusDelay;
+static Uint64 in_focusTime;
+
+static qboolean IN_FocusSettling(Uint64 timestamp) {
+    if (!in_focusDelay || in_focusDelay->integer <= 0 || !in_focusTime || timestamp < in_focusTime)
+        return qfalse;
+    return timestamp - in_focusTime < SDL_MS_TO_NS((Uint64)in_focusDelay->integer) ? qtrue : qfalse;
+}
 
 static cvar_t* in_joystick = NULL;
 static cvar_t* in_joystickThreshold = NULL;
@@ -945,6 +953,13 @@ static void IN_ProcessEvents(void) {
                 if (e.key.repeat && Key_GetCatcher() == 0)
                     break;
 
+                if (IN_FocusSettling(e.key.timestamp)) {
+                    if (e.key.scancode < SDL_SCANCODE_COUNT)
+                        keyDownNum[e.key.scancode] = 0;
+                    lastKeyDown = K_CONSOLE;
+                    break;
+                }
+
                 if ((key = IN_TranslateSDLToQ3Key(&e.key, qtrue)))
                     Com_QueueEvent(in_eventTime, SE_KEY, key, qtrue, 0, NULL);
 
@@ -1044,6 +1059,8 @@ static void IN_ProcessEvents(void) {
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
             case SDL_EVENT_MOUSE_BUTTON_UP: {
                 int b;
+                if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && IN_FocusSettling(e.button.timestamp))
+                    break;
                 switch (e.button.button) {
                     case SDL_BUTTON_LEFT:
                         b = K_MOUSE1;
@@ -1150,6 +1167,7 @@ static void IN_ProcessEvents(void) {
                 Cvar_SetValue("com_unfocused", 1);
                 break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                in_focusTime = e.window.timestamp;
                 Cvar_SetValue("com_unfocused", 0);
                 break;
 
@@ -1525,6 +1543,7 @@ void IN_Init(void* windowData) {
     winkey_disable->modified = qtrue;
     in_mouseMode = Cvar_Get("in_mouseMode", "undefined", CVAR_ROM | CVAR_TEMP | CVAR_USERSAVE);
     in_nograb = Cvar_Get("in_nograb", "0", CVAR_TEMP);
+    in_focusDelay = Cvar_GetRange("in_focusDelay", "5", "0", "100", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_Get("in_raw_useWindowHandle", "0", CVAR_ARCHIVE);
 
     if (in_mouse->integer == 0) {

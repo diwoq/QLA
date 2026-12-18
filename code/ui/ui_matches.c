@@ -1386,6 +1386,9 @@ qboolean UI_Matches_HandleKey(int key) {
 
             Q_strncpyz(name, mt.media[hit->index], sizeof(name));
             dot = strrchr(name, '.');
+            if (strpbrk(name, "\";\r\n")) {
+                break;
+            }
             if (dot && !Q_stricmp(dot, ".dm_91")) {
                 *dot = '\0';
                 trap_Cmd_ExecuteText(EXEC_APPEND, va("demo \"%s\"\n", name));

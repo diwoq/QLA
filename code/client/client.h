@@ -621,6 +621,7 @@ void CL_DemoWindowDraw(void);
 
 qboolean CL_IntroActive(void);
 void CL_SeasonDraw(void);
+void CL_QueueDraw(void);
 qboolean CL_IntroHold(const char* command);
 qboolean CL_IntroCoversUI(void);
 void CL_IntroDraw(void);

@@ -169,6 +169,7 @@ void GLimp_WakeRenderer(void* data);
 
 void GLimp_LogComment(char* comment);
 void GLimp_Minimize(void);
+void GLimp_MonitorList_f(void);
 
 void GLimp_SetGamma(unsigned char red[256],
                     unsigned char green[256],

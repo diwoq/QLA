@@ -103,7 +103,8 @@ void R_DecodeTGA(byte* fileData, int fileLen, const char* name, byte** pic, int*
         TGA_FAIL("LoadTGA: colormaps not supported");
     }
 
-    if ((targa_header.pixel_size != 32 && targa_header.pixel_size != 24) && targa_header.image_type != 3) {
+    if (targa_header.pixel_size != 32 && targa_header.pixel_size != 24 &&
+        !(targa_header.image_type == 3 && targa_header.pixel_size == 8)) {
         TGA_FAIL("LoadTGA: Only 32 or 24 bit images supported (no colormaps)");
     }
 
@@ -111,7 +112,7 @@ void R_DecodeTGA(byte* fileData, int fileLen, const char* name, byte** pic, int*
     rows = targa_header.height;
     numPixels = columns * rows * 4;
 
-    if (!columns || !rows || numPixels > 0x7FFFFFFF || numPixels / columns / 4 != rows) {
+    if (!columns || !rows || numPixels > 0x10000000 || numPixels / columns / 4 != rows) {
         TGA_FAIL("LoadTGA: %s has an invalid image size", name);
     }
 

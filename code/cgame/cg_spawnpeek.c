@@ -375,6 +375,10 @@ void CG_SpawnPeekServerCommand(const char* cmd) {
             int idx = atoi(CG_Argv(2 + i * 2));
             int ms = atoi(CG_Argv(3 + i * 2));
 
+            if (ms > 3600000) {
+                ms = 3600000;
+            }
+
             if (idx >= 0 && idx < SPE_MAX_ITEMS) {
                 spe.itemEnd[idx] = ms > 0 ? cg.time + ms : 0;
             }

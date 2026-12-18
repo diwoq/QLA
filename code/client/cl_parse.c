@@ -315,10 +315,10 @@ void CL_SystemInfoChanged(void) {
 
         flags = Cvar_Flags(key);
         if (flags == CVAR_NONEXISTENT) {
-            Cvar_Get(key, value, CVAR_USER_CREATED);
+            Cvar_Get(key, value, CVAR_USER_CREATED | CVAR_SERVER_CREATED);
             continue;
         }
-        if (!(flags & (CVAR_SYSTEMINFO | CVAR_USER_CREATED)) && Q_stricmp(key, "g_training") &&
+        if (!(flags & (CVAR_SYSTEMINFO | CVAR_SERVER_CREATED)) && Q_stricmp(key, "g_training") &&
             Q_stricmp(key, "g_skipTrainingEnable")) {
             Com_Printf(S_COLOR_YELLOW "WARNING: server is not allowed to set %s=%s\n", key, value);
             continue;
@@ -632,6 +632,7 @@ void CL_ParseDownload(msg_t* msg) {
             clc.download = 0;
 
             FS_SV_Rename(clc.downloadTempName, clc.downloadName, qfalse);
+            FS_MarkDownloaded(clc.downloadName);
         }
 
         CL_WritePacket();

@@ -880,6 +880,7 @@ static qboolean CG_BuildClientInfo(int clientNum, const char* configstring, clie
 #ifdef CGAME_Q3A
     CG_Q3AParseTeam(&newInfo, configstring);
 #endif
+    newInfo.team = CG_ValidTeam(newInfo.team);
 #ifdef CGAME_Q3A
     Q_strncpyz(newInfo.originalHeadModel, Info_ValueForKey(configstring, "hmodel"), sizeof(newInfo.originalHeadModel));
     newInfo.q3aTeamTaskPacked = atoi(Info_ValueForKey(configstring, "tt"));

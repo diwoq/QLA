@@ -221,7 +221,10 @@ static const cvarHelp_t cvarHelp[] = {
                            HV("2") "Small"},
     {"cg_lowAmmoWarningPercentile", "ammo, as a fraction of the most a weapon holds, below which it counts as low"},
     {"cg_lowAmmoWarningSound", "sound when your ammo runs low; 1 and 2 are two sounds, 0 is none"},
-    {"cg_lowAmmoWeaponBarWarning", "marks the weapons low on ammo in the weapon bar"},
+    {"cg_lowAmmoWeaponBarWarning", "marks ammo in the weapon bar\n"
+                                   HV("0") "No marks\n"
+                                   HV("1") "Red when a weapon is out of ammo\n"
+                                   HV("2") "Also yellow when it has less than " HC("cg_lowAmmoWarningPercentile") " of its full ammo (default)"},
     {"cg_weaponBar", "weapon bar\n"
                      HV("0") "Off\n"
                      HV("1") "On the left\n"
@@ -952,6 +955,7 @@ static const cvarHelp_t cvarHelp[] = {
 
     {"in_mouse", "uses the mouse"},
     {"in_nograb", "doesn't take hold of the mouse"},
+    {"in_focusDelay", "milliseconds after the window gets the focus in which keys and clicks are ignored, so the key or click that brought you back doesn't shoot or run a bind; 0 turns it off"},
     {"in_joystick", "uses a joystick or gamepad"},
     {"in_joystickNo", "which joystick to use"},
     {"in_joystickUseAnalog", "reads analog sticks as analog axes"},
@@ -1000,6 +1004,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"r_displayRefresh", "refresh rate in fullscreen, in hertz; 0 for the default"},
     {"r_swapInterval", "waits for vertical sync"},
     {"r_centerWindow", "centres the window on the screen"},
+    {"r_monitor", "monitor to play on: 0 uses the one the window is on, 1 or more picks one by its number in " HC("monitorlist")},
     {"r_gamma", "brightness"},
     {"r_ignorehwgamma", "doesn't use the video card's gamma"},
     {"r_overBrightBits", "overbright bits of the screen; more is brighter"},

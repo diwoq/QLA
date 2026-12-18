@@ -11,6 +11,7 @@
 #endif
 #else
 #include <dlfcn.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -56,6 +57,9 @@ enum { CLD_IDLE, CLD_RUNNING, CLD_DOWNLOADED, CLD_EXTRACT, CLD_READY, CLD_FAILED
 
 #define CL_UPDATE_SITE "https://github.com/"
 #define CL_VIDEO_SITE "https://pub-ad23407a3c15497799842a38688c8ab4.r2.dev/videos/"
+#define CL_UPDATE_FILES "https://pub-ad23407a3c15497799842a38688c8ab4.r2.dev/v%s/files.txt"
+#define CL_UPDATE_FILES_SIGNED "quakezero files v%s\n"
+#define CL_UPDATE_FILES_TEXT 8192
 
 static char clUpdateText[0x40000];
 static char clUpdateURL[512];
@@ -315,42 +319,82 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
 #define CLU_CURLOPT_NOSIGNAL 99
 #define CLU_CURLOPT_LOW_SPEED_LIMIT 19
 #define CLU_CURLOPT_LOW_SPEED_TIME 20
+#define CLU_CURLOPT_REDIR_PROTOCOLS 182
+#define CLU_CURLOPT_REDIR_PROTOCOLS_STR 10319
+#define CLU_CURLPROTO_HTTPS 2L
 #define CLU_CURLINFO_RESPONSE_CODE 0x200002
+
+#define CLU_CURL_GLOBAL_DEFAULT 3L
 
 static size_t CL_UpdateWrite(char* data, size_t size, size_t count, void* user) {
     CL_UpdateSinkWrite((clUpdateSink_t*)user, data, (int)(size * count));
     return size * count;
 }
 
-static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int timeout) {
-    static const char* const names[] = {"libcurl.so.4", "libcurl.so", "libcurl.4.dylib", "/usr/lib/libcurl.4.dylib",
-                                        "libcurl.dylib"};
+static struct {
     void* (*easyInit)(void);
     int (*easySetopt)(void*, int, ...);
     int (*easyPerform)(void*);
     int (*easyGetinfo)(void*, int, ...);
     void (*easyCleanup)(void*);
+    qboolean ready;
+} clCurl;
+
+static pthread_once_t clCurlOnce = PTHREAD_ONCE_INIT;
+
+static void CL_UpdateCurlLoad(void) {
+    static const char* const names[] = {"libcurl.so.4", "libcurl.so", "libcurl.4.dylib", "/usr/lib/libcurl.4.dylib",
+                                        "libcurl.dylib"};
+    int (*globalInit)(long);
     void* lib = NULL;
-    void* curl;
-    long code = 0;
-    qboolean ok = qfalse;
     int i;
 
-    if (Q_strncmp(address, "https://", 8)) {
-        return qfalse;
-    }
     for (i = 0; i < (int)ARRAY_LEN(names) && !lib; i++) {
         lib = dlopen(names[i], RTLD_NOW);
     }
     if (!lib) {
+        return;
+    }
+    *(void**)&globalInit = dlsym(lib, "curl_global_init");
+    *(void**)&clCurl.easyInit = dlsym(lib, "curl_easy_init");
+    *(void**)&clCurl.easySetopt = dlsym(lib, "curl_easy_setopt");
+    *(void**)&clCurl.easyPerform = dlsym(lib, "curl_easy_perform");
+    *(void**)&clCurl.easyGetinfo = dlsym(lib, "curl_easy_getinfo");
+    *(void**)&clCurl.easyCleanup = dlsym(lib, "curl_easy_cleanup");
+    if (!globalInit || !clCurl.easyInit || !clCurl.easySetopt || !clCurl.easyPerform || !clCurl.easyGetinfo ||
+        !clCurl.easyCleanup || globalInit(CLU_CURL_GLOBAL_DEFAULT) != 0) {
+        return;
+    }
+    clCurl.ready = qtrue;
+}
+
+static void CL_UpdateCurlInit(void) {
+    pthread_once(&clCurlOnce, CL_UpdateCurlLoad);
+}
+
+static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int timeout) {
+    void* (*easyInit)(void);
+    int (*easySetopt)(void*, int, ...);
+    int (*easyPerform)(void*);
+    int (*easyGetinfo)(void*, int, ...);
+    void (*easyCleanup)(void*);
+    void* curl;
+    long code = 0;
+    qboolean ok = qfalse;
+
+    if (Q_strncmp(address, "https://", 8)) {
         return qfalse;
     }
-    *(void**)&easyInit = dlsym(lib, "curl_easy_init");
-    *(void**)&easySetopt = dlsym(lib, "curl_easy_setopt");
-    *(void**)&easyPerform = dlsym(lib, "curl_easy_perform");
-    *(void**)&easyGetinfo = dlsym(lib, "curl_easy_getinfo");
-    *(void**)&easyCleanup = dlsym(lib, "curl_easy_cleanup");
-    if (easyInit && easySetopt && easyPerform && easyGetinfo && easyCleanup && (curl = easyInit()) != NULL) {
+    CL_UpdateCurlInit();
+    if (!clCurl.ready) {
+        return qfalse;
+    }
+    easyInit = clCurl.easyInit;
+    easySetopt = clCurl.easySetopt;
+    easyPerform = clCurl.easyPerform;
+    easyGetinfo = clCurl.easyGetinfo;
+    easyCleanup = clCurl.easyCleanup;
+    if ((curl = easyInit()) != NULL) {
         easySetopt(curl, CLU_CURLOPT_URL, address);
         easySetopt(curl, CLU_CURLOPT_WRITEFUNCTION, CL_UpdateWrite);
         easySetopt(curl, CLU_CURLOPT_WRITEDATA, sink);
@@ -362,6 +406,8 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
         }
         easySetopt(curl, CLU_CURLOPT_CONNECTTIMEOUT, (long)(CL_UPDATE_TIMEOUT_MS / 1000));
         easySetopt(curl, CLU_CURLOPT_FOLLOWLOCATION, 1L);
+        easySetopt(curl, CLU_CURLOPT_REDIR_PROTOCOLS_STR, "https");
+        easySetopt(curl, CLU_CURLOPT_REDIR_PROTOCOLS, CLU_CURLPROTO_HTTPS);
         easySetopt(curl, CLU_CURLOPT_NOSIGNAL, 1L);
         easySetopt(curl, CLU_CURLOPT_USERAGENT, "qla");
         if (easyPerform(curl) == 0 && easyGetinfo(curl, CLU_CURLINFO_RESPONSE_CODE, &code) == 0 && code == 200) {
@@ -369,7 +415,6 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
         }
         easyCleanup(curl);
     }
-    dlclose(lib);
     return ok;
 }
 #endif
@@ -664,6 +709,81 @@ static void CL_SiteImageDir(char* dir, int size, const char* name) {
     dir[strlen(dir) - 2] = '\0';
 }
 
+static int CL_VerifiedHex(char c);
+
+static const unsigned char clUpdateFilesKeys[][crypto_sign_PUBLICKEYBYTES] = {
+    {0x9e, 0x9f, 0x17, 0x89, 0x55, 0xe8, 0xb7, 0xca, 0x27, 0xa0, 0xf1, 0xde, 0x14, 0x1f, 0x93, 0x44,
+     0x12, 0x82, 0x12, 0x83, 0x8a, 0x58, 0xb6, 0xdc, 0x92, 0xd3, 0xd4, 0x79, 0xb1, 0xd6, 0x05, 0x0a},
+    {0x88, 0x0b, 0x45, 0x2f, 0xa5, 0x42, 0x35, 0x1a, 0x20, 0xce, 0xc5, 0x51, 0x85, 0xff, 0x25, 0x33,
+     0xa0, 0x4c, 0xd9, 0xd9, 0x1c, 0x36, 0xa1, 0xf4, 0x6b, 0x8d, 0xac, 0x79, 0x3c, 0xff, 0x7e, 0x32},
+};
+
+static qboolean CL_UpdateSignedAsset(const char* version) {
+#ifdef CL_UPDATE_ASSET
+    static char files[CL_UPDATE_FILES_TEXT];
+    static unsigned char signedText[crypto_sign_BYTES + CL_UPDATE_FILES_TEXT + 64];
+    static unsigned char opened[crypto_sign_BYTES + CL_UPDATE_FILES_TEXT + 64];
+    char sig[256], head[64], url[256], hash[65];
+    const char* line;
+    unsigned long long openedLen;
+    int i, hi, lo, headLen, len, n;
+    long size;
+    qboolean ok = qfalse;
+
+    Com_sprintf(url, sizeof(url), CL_UPDATE_FILES, version);
+    if (!CL_UpdateFetch(url, files, sizeof(files))) {
+        return qfalse;
+    }
+    Q_strcat(url, sizeof(url), ".sig");
+    if (!CL_UpdateFetch(url, sig, sizeof(sig)) || strlen(sig) < crypto_sign_BYTES * 2) {
+        return qfalse;
+    }
+    for (i = 0; i < crypto_sign_BYTES; i++) {
+        hi = CL_VerifiedHex(sig[i * 2]);
+        lo = CL_VerifiedHex(sig[i * 2 + 1]);
+        if (hi < 0 || lo < 0) {
+            return qfalse;
+        }
+        signedText[i] = (unsigned char)(hi << 4 | lo);
+    }
+    for (i = crypto_sign_BYTES * 2; sig[i]; i++) {
+        if (!isspace((unsigned char)sig[i])) {
+            return qfalse;
+        }
+    }
+    headLen = Com_sprintf(head, sizeof(head), CL_UPDATE_FILES_SIGNED, version);
+    len = (int)strlen(files);
+    if (headLen <= 0 || headLen + len > CL_UPDATE_FILES_TEXT + 63) {
+        return qfalse;
+    }
+    Com_Memcpy(signedText + crypto_sign_BYTES, head, headLen);
+    Com_Memcpy(signedText + crypto_sign_BYTES + headLen, files, len);
+    for (i = 0; i < (int)ARRAY_LEN(clUpdateFilesKeys) && !ok; i++) {
+        ok = crypto_sign_open(opened, &openedLen, signedText,
+                              (unsigned long long)(crypto_sign_BYTES + headLen + len), clUpdateFilesKeys[i]) == 0;
+    }
+    if (!ok) {
+        return qfalse;
+    }
+    n = (int)strlen(CL_UPDATE_ASSET);
+    for (line = files; line && *line; line = strchr(line, '\n')) {
+        if (*line == '\n') {
+            line++;
+        }
+        if (Q_strncmp(line, CL_UPDATE_ASSET, n) || line[n] != ' ') {
+            continue;
+        }
+        if (sscanf(line + n + 1, "%ld %64s", &size, hash) != 2) {
+            return qfalse;
+        }
+        return size == clUpdateAssetSize && strlen(hash) == 64 && !Q_stricmp(hash, clUpdateDigest + 7);
+    }
+#else
+    (void)version;
+#endif
+    return qfalse;
+}
+
 static qboolean CL_UpdateFromGitHub(void) {
     char tag[32];
     const char* p;
@@ -688,6 +808,10 @@ static qboolean CL_UpdateFromGitHub(void) {
     tag[n] = '\0';
     CL_UpdateFindAsset(clUpdateText);
     CL_UpdateFindNotes(clUpdateText);
+    if (clUpdateAsset[0] && !CL_UpdateSignedAsset(tag[0] == 'v' ? tag + 1 : tag)) {
+        Com_DPrintf("update: %s is not in the signed file list, opening the release page instead\n", tag);
+        clUpdateAsset[0] = '\0';
+    }
     Com_sprintf(clUpdateText, sizeof(clUpdateText), "%s %s%s", tag[0] == 'v' ? tag + 1 : tag,
                 CL_UPDATE_RELEASE_TAG, tag);
     return qtrue;
@@ -1437,6 +1561,9 @@ void CL_UpdateApplyOnExit(void) {
 }
 
 void CL_UpdateInit(void) {
+#ifndef _WIN32
+    CL_UpdateCurlInit();
+#endif
     // This fork is distributed separately from the ioquakezero update channel.
     cl_checkUpdates = Cvar_Get("cl_checkUpdates", "0", CVAR_ROM);
     Cvar_Set("cl_checkUpdates", "0");

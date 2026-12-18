@@ -638,6 +638,8 @@ local int32_t dynamic(struct state* s) {
         int32_t len;    /* last length to repeat */
 
         symbol = decode(s, &lencode);
+        if (symbol < 0)
+            return symbol; /* invalid symbol */
         if (symbol < 16) /* length in 0..15 */
             lengths[index++] = symbol;
         else {                  /* repeat instruction */
@@ -657,6 +659,9 @@ local int32_t dynamic(struct state* s) {
                 lengths[index++] = len;
         }
     }
+
+    if (lengths[256] == 0)
+        return -9; /* no end-of-block code */
 
     /* build huffman table for literal/length codes */
     err = construct(&lencode, lengths, nlen);

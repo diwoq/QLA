@@ -179,6 +179,7 @@ static void CG_ParseScores_Tdm(void) {
         score_t *sp = &cg.scores[n];
         sp->client = atoi(CG_Argv(i++));
         sp->team = atoi(CG_Argv(i++));
+        sp->team = CG_ValidTeam(sp->team);
         sp->score = atoi(CG_Argv(i++));
         sp->ping = atoi(CG_Argv(i++));
         sp->time = atoi(CG_Argv(i++));
@@ -212,6 +213,7 @@ static int CG_ParseScoreEntries_Ca(int i, int n) {
         score_t *sp = &cg.scores[n];
         sp->client = atoi(CG_Argv(i++));
         sp->team = atoi(CG_Argv(i++));
+        sp->team = CG_ValidTeam(sp->team);
         sp->score = atoi(CG_Argv(i++));
         sp->ping = atoi(CG_Argv(i++));
         sp->time = atoi(CG_Argv(i++));
@@ -268,6 +270,7 @@ static void CG_ParseScores_Ctf(void) {
         score_t *sp = &cg.scores[n];
         sp->client = atoi(CG_Argv(i++));
         sp->team = atoi(CG_Argv(i++));
+        sp->team = CG_ValidTeam(sp->team);
         sp->score = atoi(CG_Argv(i++));
         sp->ping = atoi(CG_Argv(i++));
         sp->time = atoi(CG_Argv(i++));
@@ -312,6 +315,7 @@ static void CG_ParseScores_Ft(void) {
         score_t *sp = &cg.scores[n];
         sp->client = atoi(CG_Argv(i++));
         sp->team = atoi(CG_Argv(i++));
+        sp->team = CG_ValidTeam(sp->team);
         sp->score = atoi(CG_Argv(i++));
         sp->ping = atoi(CG_Argv(i++));
         sp->time = atoi(CG_Argv(i++));
@@ -1097,6 +1101,9 @@ void CG_ParseServerinfo(void) {
     cgs.adtouchScoreBonus = atoi(Info_ValueForKey(info, "g_adtouchScoreBonus"));
     cgs.freezeRoundDelay = atoi(Info_ValueForKey(info, "g_freezeRoundDelay"));
     cgs.maxclients = atoi(Info_ValueForKey(info, "sv_maxclients"));
+    if (cgs.maxclients < 0 || cgs.maxclients > MAX_CLIENTS) {
+        cgs.maxclients = MAX_CLIENTS;
+    }
     cgs.timeoutCount = atoi(Info_ValueForKey(info, "g_timeoutCount"));
     cgs.timelimit_overtime = atoi(Info_ValueForKey(info, "g_overtime"));
     cgs.itemHeight = atoi(Info_ValueForKey(info, "g_itemHeight"));
@@ -1462,6 +1469,19 @@ void CG_SetConfigValues(void) {
     CG_UpdateDisableLoadout(atoi(Info_ValueForKey(CG_ConfigString(CS_SERVERINFO), "g_loadout")));
 }
 
+static void CG_CopyPart(char* out, int size, const char* start, const char* end) {
+    int len = (int)(end - start);
+
+    if (len < 0) {
+        len = 0;
+    }
+    if (len >= size) {
+        len = size - 1;
+    }
+    memcpy(out, start, len);
+    out[len] = 0;
+}
+
 void CG_ShaderStateChanged(void) {
     char originalShader[MAX_QPATH];
     char newShader[MAX_QPATH];
@@ -1473,21 +1493,18 @@ void CG_ShaderStateChanged(void) {
     while (o && *o) {
         n = strstr(o, "=");
         if (n && *n) {
-            strncpy(originalShader, o, n - o);
-            originalShader[n - o] = 0;
+            CG_CopyPart(originalShader, sizeof(originalShader), o, n);
             n++;
             t = strstr(n, ":");
             if (t && *t) {
-                strncpy(newShader, n, t - n);
-                newShader[t - n] = 0;
+                CG_CopyPart(newShader, sizeof(newShader), n, t);
             } else {
                 break;
             }
             t++;
             o = strstr(t, "@");
             if (o) {
-                strncpy(timeOffset, t, o - t);
-                timeOffset[o - t] = 0;
+                CG_CopyPart(timeOffset, sizeof(timeOffset), t, o);
                 o++;
                 trap_R_RemapShader(originalShader, newShader, timeOffset);
             }
@@ -1981,7 +1998,7 @@ void CG_AddBufferedVoiceChat(bufferedVoiceChat_t* vchat) {
 
     if (cg.voiceChatBufferIn == cg.voiceChatBufferOut) {
         CG_PlayVoiceChat(&voiceChatBuffer[cg.voiceChatBufferOut]);
-        cg.voiceChatBufferOut++;
+        cg.voiceChatBufferOut = (cg.voiceChatBufferOut + 1) % MAX_VOICECHATBUFFER;
     }
 }
 
@@ -2370,14 +2387,20 @@ static void CG_ServerCommand(void) {
 
     if (!strcmp(cmd, "screenshot")) {
         if (!cg.demoPlayback) {
-            trap_SendConsoleCommand(va("screenshotncJPEG \"%s\"\n", CG_Argv(1)));
+            char name[MAX_QPATH];
+
+            CG_SafeFileName(CG_Argv(1), name, sizeof(name), qfalse);
+            trap_SendConsoleCommand(name[0] ? va("screenshotncJPEG \"%s\"\n", name) : "screenshotncJPEG\n");
             CG_QueueSaveNotice("Screenshot Saved\n");
         }
         return;
     }
     if (!strcmp(cmd, "record")) {
         if (!cg.demoPlayback) {
-            trap_SendConsoleCommand(va("record \"%s\"\n", CG_Argv(1)));
+            char name[MAX_QPATH];
+
+            CG_SafeFileName(CG_Argv(1), name, sizeof(name), qfalse);
+            trap_SendConsoleCommand(name[0] ? va("record \"%s\"\n", name) : "record\n");
         }
         return;
     }
@@ -2446,7 +2469,7 @@ static void CG_ServerCommand(void) {
         Q_strncpyz(text, CG_Argv(1), MAX_SAY_TEXT);
         CG_RemoveChatEscapeChar(text);
         CG_Printf("%s\n", text);
-        CG_AddChat(text, 0, atoi(CG_Argv(2)) * 1000);
+        CG_AddChat(text, 0, Com_Clamp(0, 3600, atoi(CG_Argv(2))) * 1000);
         return;
     }
 

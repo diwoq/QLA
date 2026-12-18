@@ -985,7 +985,7 @@ float CG_GetValue(int ownerDraw) {
             return ps->stats[STAT_ARMOR];
             break;
         case CG_PLAYER_AMMO_VALUE:
-            if (cent->currentState.weapon) {
+            if (cent->currentState.weapon > 0 && cent->currentState.weapon < MAX_WEAPONS) {
                 return ps->ammo[cent->currentState.weapon];
             }
             break;

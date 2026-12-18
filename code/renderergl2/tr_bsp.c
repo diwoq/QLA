@@ -545,9 +545,16 @@ static void R_LoadVisibility(lump_t* l) {
         return;
     }
     buf = fileBase + l->fileofs;
+    if (len < 8) {
+        ri.Error(ERR_DROP, "R_LoadVisibility: lump too short in %s", s_worldData.name);
+    }
 
     s_worldData.numClusters = LittleLong(((int*)buf)[0]);
     s_worldData.clusterBytes = LittleLong(((int*)buf)[1]);
+    if (s_worldData.numClusters < 0 || s_worldData.clusterBytes < 0 ||
+        (int64_t)s_worldData.numClusters * s_worldData.clusterBytes > len - 8) {
+        ri.Error(ERR_DROP, "R_LoadVisibility: lump too short in %s", s_worldData.name);
+    }
 
     if (tr.externalVisData) {
         s_worldData.vis = tr.externalVisData;
@@ -747,7 +754,8 @@ static void ParseMesh(dsurface_t* ds, drawVert_t* verts, float* hdrVertColors, m
     width = LittleLong(ds->patchWidth);
     height = LittleLong(ds->patchHeight);
 
-    if (width < 0 || width > MAX_PATCH_SIZE || height < 0 || height > MAX_PATCH_SIZE)
+    if (width <= 2 || height <= 2 || !(width & 1) || !(height & 1) ||
+        width > MAX_PATCH_SIZE || height > MAX_PATCH_SIZE)
         ri.Error(ERR_DROP, "ParseMesh: bad size");
 
     verts += LittleLong(ds->firstVert);
@@ -1676,6 +1684,10 @@ static void R_LoadSubmodels(lump_t* l) {
 
         out->firstSurface = LittleLong(in->firstSurface);
         out->numSurfaces = LittleLong(in->numSurfaces);
+        if (out->firstSurface < 0 || out->numSurfaces < 0 ||
+            (int64_t)out->firstSurface + out->numSurfaces > s_worldData.numsurfaces) {
+            ri.Error(ERR_DROP, "R_LoadSubmodels: bad surfaces in %s", s_worldData.name);
+        }
 
         if (i == 0) {
             s_worldData.numWorldSurfaces = out->numSurfaces;
@@ -1684,6 +1696,9 @@ static void R_LoadSubmodels(lump_t* l) {
 }
 
 static void R_SetParent(mnode_t* node, mnode_t* parent) {
+    if (node->parent) {
+        ri.Error(ERR_DROP, "R_SetParent: cycle encountered");
+    }
     node->parent = parent;
     if (node->contents != -1)
         return;
@@ -1719,16 +1734,26 @@ static void R_LoadNodesAndLeafs(lump_t* nodeLump, lump_t* leafLump) {
         }
 
         p = LittleLong(in->planeNum);
+        if (p < 0 || p >= s_worldData.numplanes) {
+            ri.Error(ERR_DROP, "R_LoadNodesAndLeafs: bad planeNum in %s", s_worldData.name);
+        }
         out->plane = s_worldData.planes + p;
 
         out->contents = CONTENTS_NODE;
 
         for (j = 0; j < 2; j++) {
             p = LittleLong(in->children[j]);
-            if (p >= 0)
+            if (p >= 0) {
+                if (p >= numNodes) {
+                    ri.Error(ERR_DROP, "R_LoadNodesAndLeafs: bad node in %s", s_worldData.name);
+                }
                 out->children[j] = s_worldData.nodes + p;
-            else
+            } else {
+                if (-1 - p >= numLeafs) {
+                    ri.Error(ERR_DROP, "R_LoadNodesAndLeafs: bad leaf in %s", s_worldData.name);
+                }
                 out->children[j] = s_worldData.nodes + numNodes + (-1 - p);
+            }
         }
     }
 
@@ -1740,7 +1765,13 @@ static void R_LoadNodesAndLeafs(lump_t* nodeLump, lump_t* leafLump) {
         }
 
         out->cluster = LittleLong(inLeaf->cluster);
+        if (out->cluster + 1U > INT_MAX - 63U) {
+            ri.Error(ERR_DROP, "R_LoadNodesAndLeafs: bad cluster in %s", s_worldData.name);
+        }
         out->area = LittleLong(inLeaf->area);
+        if (out->area + 1U > MAX_MAP_AREAS) {
+            ri.Error(ERR_DROP, "R_LoadNodesAndLeafs: bad area in %s", s_worldData.name);
+        }
 
         if (out->cluster >= s_worldData.numClusters) {
             s_worldData.numClusters = out->cluster + 1;
@@ -1748,6 +1779,10 @@ static void R_LoadNodesAndLeafs(lump_t* nodeLump, lump_t* leafLump) {
 
         out->firstmarksurface = LittleLong(inLeaf->firstLeafSurface);
         out->nummarksurfaces = LittleLong(inLeaf->numLeafSurfaces);
+        if (out->firstmarksurface < 0 || out->nummarksurfaces < 0 ||
+            (int64_t)out->firstmarksurface + out->nummarksurfaces > s_worldData.nummarksurfaces) {
+            ri.Error(ERR_DROP, "R_LoadNodesAndLeafs: bad marksurfaces in %s", s_worldData.name);
+        }
     }
 
     R_SetParent(s_worldData.nodes, NULL);
@@ -1790,6 +1825,9 @@ static void R_LoadMarksurfaces(lump_t* l) {
 
     for (i = 0; i < count; i++) {
         j = LittleLong(in[i]);
+        if (j < 0 || j >= s_worldData.numsurfaces) {
+            ri.Error(ERR_DROP, "R_LoadMarksurfaces: bad surface in %s", s_worldData.name);
+        }
         out[i] = j;
     }
 }
@@ -1863,8 +1901,13 @@ static void R_LoadFogs(lump_t* l, lump_t* brushesLump, lump_t* sidesLump) {
         ri.Error(ERR_DROP, "LoadMap: funny lump size in %s", s_worldData.name);
     }
     sidesCount = sidesLump->filelen / sizeof(*sides);
+    if (sidesCount < 6) {
+        ri.Error(ERR_DROP, "R_LoadFogs: sides lump too short in %s", s_worldData.name);
+    }
 
     for (i = 0; i < count; i++, fogs++) {
+        int j;
+
         out->originalBrushNumber = LittleLong(fogs->brushNum);
 
         if ((unsigned)out->originalBrushNumber >= brushesCount) {
@@ -1876,6 +1919,11 @@ static void R_LoadFogs(lump_t* l, lump_t* brushesLump, lump_t* sidesLump) {
 
         if ((unsigned)firstSide > sidesCount - 6) {
             ri.Error(ERR_DROP, "fog brush sideNumber out of range");
+        }
+        for (j = 0; j < 6; j++) {
+            if ((unsigned)LittleLong(sides[firstSide + j].planeNum) >= (unsigned)s_worldData.numplanes) {
+                ri.Error(ERR_DROP, "fog brush planeNum out of range");
+            }
         }
 
         sideNum = firstSide + 0;
@@ -1917,9 +1965,15 @@ static void R_LoadFogs(lump_t* l, lump_t* brushesLump, lump_t* sidesLump) {
 
         if (sideNum == -1) {
             out->hasSurface = qfalse;
+        } else if (sideNum < 0 || sideNum >= sidesCount - firstSide) {
+            ri.Printf(PRINT_WARNING, "bad fog side offset\n");
+            out->hasSurface = qfalse;
         } else {
             out->hasSurface = qtrue;
             planeNum = LittleLong(sides[firstSide + sideNum].planeNum);
+            if ((unsigned)planeNum >= (unsigned)s_worldData.numplanes) {
+                ri.Error(ERR_DROP, "fog brush planeNum out of range");
+            }
             VectorSubtract(vec3_origin, s_worldData.planes[planeNum].normal, out->surface);
             out->surface[3] = -s_worldData.planes[planeNum].dist;
         }
@@ -1948,6 +2002,13 @@ void R_LoadLightGrid(lump_t* l) {
         w->lightGridOrigin[i] = w->lightGridSize[i] * ceil(wMins[i] / w->lightGridSize[i]);
         maxs[i] = w->lightGridSize[i] * floor(wMaxs[i] / w->lightGridSize[i]);
         w->lightGridBounds[i] = (maxs[i] - w->lightGridOrigin[i]) / w->lightGridSize[i] + 1;
+    }
+
+    if (w->lightGridBounds[0] <= 0 || w->lightGridBounds[1] <= 0 || w->lightGridBounds[2] <= 0 ||
+        (int64_t)w->lightGridBounds[0] * w->lightGridBounds[1] * w->lightGridBounds[2] > INT_MAX / 32) {
+        ri.Printf(PRINT_WARNING, "WARNING: bad light grid bounds\n");
+        w->lightGridData = NULL;
+        return;
     }
 
     numGridPoints = w->lightGridBounds[0] * w->lightGridBounds[1] * w->lightGridBounds[2];
@@ -2030,11 +2091,12 @@ void R_LoadEntities(lump_t* l) {
     w->lightGridSize[1] = 64;
     w->lightGridSize[2] = 128;
 
-    p = (char*)(fileBase + l->fileofs);
-
     w->entityString = ri.Hunk_Alloc(l->filelen + 1, h_low);
-    strcpy(w->entityString, p);
+    Com_Memcpy(w->entityString, fileBase + l->fileofs, l->filelen);
+    w->entityString[l->filelen] = 0;
     w->entityParsePoint = w->entityString;
+
+    p = w->entityString;
 
     token = COM_ParseExt(&p, qtrue);
     if (!*token || *token != '{') {
@@ -2422,7 +2484,6 @@ void RE_LoadWorldMap(const char* name) {
     if (!buffer.b) {
         ri.Error(ERR_DROP, "RE_LoadWorldMap: %s not found", name);
     }
-
     tr.world = NULL;
 
     Com_Memset(&s_worldData, 0, sizeof(s_worldData));
@@ -2454,13 +2515,12 @@ void RE_LoadWorldMap(const char* name) {
     for (i = 0; i < headerSize / (int)sizeof(int); i++) {
         ((int*)header)[i] = LittleLong(((int*)header)[i]);
     }
-    if (headerLumps == Q3A_HEADER_LUMPS) {
-        for (i = 0; i < headerLumps; i++) {
-            const lump_t* lump = &header->lumps[i];
-            if (lump->fileofs < 0 || lump->filelen < 0 || lump->fileofs > size ||
-                lump->filelen > size - lump->fileofs) {
-                ri.Error(ERR_DROP, "RE_LoadWorldMap: %s has a bad lump %i", name, i);
-            }
+    for (i = 0; i < headerLumps; i++) {
+        uint32_t ofs = header->lumps[i].fileofs;
+        uint32_t len = header->lumps[i].filelen;
+
+        if ((uint64_t)ofs + len > (uint64_t)size) {
+            ri.Error(ERR_DROP, "RE_LoadWorldMap: %s has wrong lump[%i] size/offset", name, i);
         }
     }
 

@@ -582,6 +582,9 @@ static void CG_UseItem(centity_t* cent) {
 }
 
 static void CG_ItemPickup(int itemNum) {
+    if (itemNum <= 0 || itemNum >= bg_numItems) {
+        return;
+    }
     cg.itemPickup = itemNum;
     cg.itemPickupTime = cg.time;
     cg.itemPickupBlendTime = cg.time;
@@ -1928,7 +1931,7 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
                 } else {
                     cg.race.lastTime = es->time;
                     if (cg.race.bestTime != 0) {
-                        int diff = cg.race.lastTime - cg.race.bestTime;
+                        int diff = (int)((int64_t)cg.race.lastTime - cg.race.bestTime);
                         const char *color;
 
                         if (diff < 0) {

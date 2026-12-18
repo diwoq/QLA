@@ -1703,6 +1703,9 @@ void UI_BuildPlayerList(void) {
     if (q3aCA) team = BG_Q3ACATeam(team, info);
     trap_GetConfigString(CS_SERVERINFO, info, sizeof(info));
     count = atoi(Info_ValueForKey(info, "sv_maxclients"));
+    if (count < 0 || count > MAX_CLIENTS) {
+        count = MAX_CLIENTS;
+    }
     uiInfo.playerCount = 0;
     uiInfo.myTeamCount = 0;
     playerTeamNumber = 0;
@@ -3279,7 +3282,19 @@ static void UI_RunMenuScript(char** args) {
             }
         } else if (Q_stricmp(name, "voteKick") == 0) {
             if (uiInfo.playerIndex >= 0 && uiInfo.playerIndex < uiInfo.playerCount) {
-                trap_Cmd_ExecuteText(EXEC_APPEND, va("callvote kick %s\n", uiInfo.playerNames[uiInfo.playerIndex]));
+                const char* in = uiInfo.playerNames[uiInfo.playerIndex];
+                char kick[MAX_NAME_LENGTH];
+                int n = 0;
+
+                for (; *in && n < (int)sizeof(kick) - 1; in++) {
+                    if (*in >= ' ' && *in < 127 && *in != '"' && *in != ';' && *in != '\\') {
+                        kick[n++] = *in;
+                    }
+                }
+                kick[n] = '\0';
+                if (n) {
+                    trap_Cmd_ExecuteText(EXEC_APPEND, va("callvote kick \"%s\"\n", kick));
+                }
             }
         } else if (Q_stricmp(name, "voteGame") == 0) {
             if (ui_netGameType.integer >= 0 && ui_netGameType.integer < uiInfo.numGameTypes) {

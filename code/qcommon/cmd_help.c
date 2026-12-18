@@ -232,6 +232,9 @@ static const cmdHelp_t cmdHelp[] = {
     {"minimize", "minimises the window"},
 
     {"gfxinfo", "prints the video driver, the context and what it supports"},
+    {"queue", "shows the wait for a slot on a full server\n"
+              "usage: queue [go|cancel]; go joins when a slot is free, cancel stops waiting"},
+    {"monitorlist", "lists the monitors with their number for r_monitor, name, resolution and refresh rate"},
     {"gfxmeminfo", "prints what the driver says about video memory"},
     {"modelist", "prints the video modes r_mode can name"},
     {"imagelist", "prints the loaded textures and what they take"},
