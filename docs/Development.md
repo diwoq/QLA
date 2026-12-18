@@ -37,10 +37,10 @@ Empty cells have no recorded status.
 
 | Feature | BaseQ3 | OSP | BaseQ3A | Q3A51 | Ratmod |
 | --- | :---: | :---: | :---: | :---: | :---: |
-| Connection | | | | | |
-| Movement | | | | | |
-| Scoreboard | | | | | |
-| Spectating | | | | | |
+| Connection | 🟢 | 🟢 | 🟢 | | 🟢 |
+| Movement | 🟢 | 🟢 | 🟢 | | 🟢 |
+| Scoreboard | 🟢 | 🟢 | 🟢 | | 🟢 |
+| Spectating | 🟢 | 🟢 | 🟢 | | 🟢 |
 | Demo playback | | | | | |
 
 ## Roadmap
