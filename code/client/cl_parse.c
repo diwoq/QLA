@@ -295,10 +295,11 @@ void CL_SystemInfoChanged(void) {
 
         if (!Q_stricmp(key, "fs_game")) {
             if (CL_UsesQ3A()) {
-                if (*value && Q_stricmp(value, BASEGAME_DIR) && Q_stricmp(value, "osp")) {
+                if (*value && Q_stricmp(value, BASEGAME_DIR) && Q_stricmp(value, "osp") &&
+                    Q_stricmp(value, "excessiveplus")) {
                     Com_Error(ERR_DROP, "Q3A mod '%s' is not supported", value);
                 }
-                // Classic OSP uses the baseq3-1 game ABI. Keep the local Q3A cgame and paths.
+                // Keep the local Q3A cgame and paths.
                 continue;
             }
             if (FS_InvalidGameDir(value)) {

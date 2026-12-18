@@ -3122,7 +3122,8 @@ static qboolean FS_Q3ADownloadableName(const char* name) {
 	const char* p;
 
 	if (!base || ((base - name != 6 || Q_stricmpn(name, "baseq3", 6)) &&
-	              (base - name != 3 || Q_stricmpn(name, "osp", 3)))) {
+	              (base - name != 3 || Q_stricmpn(name, "osp", 3)) &&
+	              (base - name != 13 || Q_stricmpn(name, "excessiveplus", 13)))) {
 		return qfalse;
 	}
 	base++;
