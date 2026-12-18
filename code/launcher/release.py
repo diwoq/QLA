@@ -80,17 +80,34 @@ def prepare(source, out, version, serial, repo, previous=None):
             raise ValueError(name)
         return f"[{label}]({prefix}{name})"
 
-    notes = ["## Launcher", link("Download Launcher · Windows x64", "qla-launcher-win64.zip"),
-             "", "## Manual installation", "| Platform | x64 | ARM64 |", "|---|---|---|"]
+    # Pin artwork to the build commit so it also resolves before the tag exists.
+    revision = os.getenv("GITHUB_SHA") or f"v{version}"
+    artwork = f"https://raw.githubusercontent.com/{repo}/{revision}/docs/release"
+
+    def button(image, label, name, width):
+        if not (out/name).is_file() or not (Path(__file__).resolve().parents[2]/"docs/release"/image).is_file():
+            raise ValueError(f"Missing download or artwork for {name}")
+        return (f'<a href="{prefix}{name}">'
+                f'<img src="{artwork}/{image}" width="{width}" alt="{label}"></a>')
+
+    notes = ['<p align="center">',
+             button("launcher.svg", "Download QLA Launcher · Windows x64 ZIP", "qla-launcher-win64.zip", 374),
+             '<br>Automatic installation and updates for Windows x64.',
+             '</p>', '', '## Manual downloads', '', '<table>']
     for system, title, ext in [("windows","Windows","zip"), ("linux","Linux","tar.gz"), ("macos","macOS","zip")]:
-        links = [link(arch, f"qla-{system}-{arch}.{ext}") for arch in ("x64", "arm64")]
-        notes.append(f"| {title} | {' | '.join(links)} |")
-    notes += ["", "<details><summary>Individual components and checksums</summary>", "",
-              link("Shared resources", "pak01.pk3"), ""]
+        buttons = [button(f"{arch}.svg", f"{title} {label} · {ext}", f"qla-{system}-{arch}.{ext}", 94)
+                   for arch, label in [("x64","x64"), ("arm64","ARM64")]]
+        notes.append(f'<tr><th align="left">{title}</th><td>{" &nbsp; ".join(buttons)}</td></tr>')
+    notes += ["</table>", "", "<details>", "<summary>Individual components</summary>", "",
+              link("Shared resources · pak01.pk3", "pak01.pk3"), "",
+              "| Platform | Architecture | Downloads |", "|---|---|---|"]
     for target, parts in manifest["platforms"].items():
-        links = [link(name, parts[name]["asset"]) for name in ("engine","vm","renderers","dependencies","launcher")]
-        notes.append(f"- {target} · " + " · ".join(links))
-    notes += ["", f"[SHA-256 checksums]({prefix}SHA256SUMS.txt)", "", "</details>", ""]
+        system, arch = target.split("-")
+        links = [link(label, parts[name]["asset"]) for name, label in
+                 [("engine","Engine"), ("vm","VM"), ("renderers","Renderers"),
+                  ("dependencies","SDL3"), ("launcher","Launcher")]]
+        notes.append(f"| {system.title()} | {'x64' if arch=='x86_64' else 'ARM64'} | {' · '.join(links)} |")
+    notes += ["", "</details>", "", f"[SHA-256 checksums]({prefix}SHA256SUMS.txt)", ""]
     (out.parent/"release-notes.md").write_text("\n".join(notes), encoding="utf8")
 
 

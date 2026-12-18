@@ -37,6 +37,13 @@ with tempfile.TemporaryDirectory() as tmp:
         (root/("qla-launcher-"+target+(".exe" if windows else ""))).write_bytes(public.encode())
         (root/f"qla-1-macos-{arch}.zip").write_bytes(pack({"app":b"app"}))
     prepare(root,out,"1",9,"test/QLA")
+    notes = (root/"release-notes.md").read_text(encoding="utf8")
+    assert notes.count("<img ") == 7 and notes.count("<tr>") == 3
+    assert notes.index("launcher.svg") < notes.index("Manual downloads") < notes.index("<details>")
+    assert notes.index("</details>") < notes.index("SHA256SUMS.txt")
+    for asset in out.iterdir():
+        if asset.name != "manifest.json":
+            assert f"/releases/download/v1/{asset.name}" in notes, asset.name
     checks = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
                      for p in sorted(out.iterdir(),key=lambda p:p.name))
     digest = hashlib.sha256(checks.encode()).hexdigest()
