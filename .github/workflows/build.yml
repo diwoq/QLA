@@ -266,7 +266,23 @@ jobs:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         persist-credentials: false
-        submodules: recursive
+
+    - name: Fetch submodules
+      shell: bash
+      run: |
+        git submodule sync --recursive
+        for attempt in 1 2 3; do
+          if git submodule update --init --recursive --depth=1; then
+            exit 0
+          else
+            status=$?
+          fi
+          if (( attempt == 3 )); then
+            exit "$status"
+          fi
+          echo "::warning::Submodule fetch failed (attempt $attempt, exit $status). Retrying..."
+          sleep $((10 * attempt))
+        done
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce
