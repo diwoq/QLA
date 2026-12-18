@@ -94,6 +94,13 @@ def prepare(source, out, version, serial, repo, previous=None):
     (out.parent/"release-notes.md").write_text("\n".join(notes), encoding="utf8")
 
 
+def sign_prepared(version, folder, public, unlock):
+    folder = Path(folder).resolve(strict=True)
+    names = {p.name for p in folder.iterdir()} - {"manifest.json.sig", "SHA256SUMS.txt"}
+    checks = "".join(f"{checksum(folder / name)}  {name}\n" for name in sorted(names))
+    return finalize(version, folder, public, hashlib.sha256(checks.encode()).hexdigest(), unlock)
+
+
 def finalize(version, folder, public, digest, unlock):
     folder = folder.resolve(strict=True)
     if any(not p.is_file() or p.is_symlink() for p in folder.iterdir()):

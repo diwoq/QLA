@@ -1,5 +1,6 @@
 """Offline QLA signing key setup. Never print or persist the plaintext seed."""
 import argparse
+import base64
 import getpass
 import os
 from pathlib import Path
@@ -70,9 +71,28 @@ def unlock(directory=HOME):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["init","check","sign"])
+    parser.add_argument("action", choices=["init","check","sign","ci-sign"])
     args = parser.parse_args()
     try:
+        if args.action == "ci-sign":
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from release import sign_prepared
+            import json
+            folder = Path(os.environ.get("QLA_RELEASE_DIR", "release"))
+            password = os.environ.get("QLA_SIGNING_PASSWORD", "").rstrip("\r\n")
+            encoded = "".join(os.environ.get("QLA_SIGNING_KEY", "").split())
+            public = os.environ.get("QLA_PUBLIC_KEY", "").strip()
+            if not password or not encoded or not public:
+                raise ValueError("QLA_SIGNING_PASSWORD, QLA_SIGNING_KEY and QLA_PUBLIC_KEY are required")
+            try:
+                encrypted = base64.b64decode(encoded, validate=True)
+            except ValueError:
+                raise ValueError("QLA_SIGNING_KEY is not valid base64") from None
+            version = json.loads((folder / "manifest.json").read_bytes())["version"]
+            key = decrypt(encrypted, password.encode("utf-8"))
+            sign_prepared(version, folder, public, lambda: key)
+            print("Signed", folder / "manifest.json")
+            sys.exit(0)
         if args.action == "sign":
             sys.path.insert(0,str(Path(__file__).resolve().parent))
             from release import finalize

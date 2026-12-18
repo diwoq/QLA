@@ -349,7 +349,7 @@ jobs:
 
 
   release:
-    name: Prepare one release for local signing
+    name: Sign the release draft
     needs: [version, linux, macos, windows]
     if: github.ref_type == 'tag' || needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
@@ -371,6 +371,8 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         QLA_PUBLIC_KEY: ${{ vars.QLA_PUBLIC_KEY }}
+        QLA_SIGNING_KEY: ${{ secrets.QLA_SIGNING_KEY }}
+        QLA_SIGNING_PASSWORD: ${{ secrets.QLA_SIGNING_PASSWORD }}
         RESOURCES_ONLY: ${{ vars.QLA_RESOURCES_ONLY_VERSION }}
       run: |
         set -euo pipefail
@@ -393,19 +395,15 @@ jobs:
         fi
         python -B code/launcher/release.py --version "$version" --repo "$GITHUB_REPOSITORY" prepare \
           --source inputs --out release --serial "$GITHUB_RUN_NUMBER" "${options[@]}"
-        (export LC_ALL=C; cd release && sha256sum * > ../draft-checksums.txt)
-        echo "Draft checksum digest for local signing:" >> "$GITHUB_STEP_SUMMARY"
-        sha256sum draft-checksums.txt >> "$GITHUB_STEP_SUMMARY"
         if gh release view "$tag" --json isDraft > "$RUNNER_TEMP/previous.json"; then
           echo "::error::Release already exists. Refusing to replace reviewed assets."
           exit 1
         fi
+        if [[ -z "${QLA_SIGNING_PASSWORD}" || -z "${QLA_SIGNING_KEY}" ]]; then
+          echo "::error::Add repository secrets QLA_SIGNING_PASSWORD and QLA_SIGNING_KEY once."
+          exit 1
+        fi
+        python -m pip install 'cryptography>=44'
+        QLA_RELEASE_DIR=release python -B code/launcher/signing.py ci-sign
         gh release create "$tag" --draft --target "$GITHUB_SHA" --title "QLA $version" \
           --notes-file release-notes.md release/*
-    - name: Downloadable copy for offline signing
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-      with:
-        name: QLA-signing-input
-        path: release/
-        compression-level: 0
-        if-no-files-found: error

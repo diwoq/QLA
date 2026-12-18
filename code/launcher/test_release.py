@@ -58,6 +58,12 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError("Wrong digest accepted")
     except ValueError as exc:
         assert "differs" in str(exc)
+    copied = root/"signed-by-ci"
+    shutil.copytree(out, copied)
+    from release import sign_prepared
+    ci_sig, ci_sums = sign_prepared("1", copied, public, lambda: key)
+    key.public_key().verify(ci_sig.read_bytes(), (copied/"manifest.json").read_bytes())
+    assert "manifest.json.sig" in ci_sums.read_text()
     sig, sums = finalize("1",out,public,digest,lambda:key)
     key.public_key().verify(sig.read_bytes(),(out/"manifest.json").read_bytes())
     assert "manifest.json.sig" in sums.read_text()
