@@ -17,6 +17,16 @@
 #include <fcntl.h>
 #endif
 
+#ifdef _WIN32
+void clipWindow(SDL_Window* window,int width,int height,int radius) {
+    auto hwnd=static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+        SDL_PROP_WINDOW_WIN32_HWND_POINTER,nullptr));
+    if(!hwnd) return;
+    auto region=CreateRoundRectRgn(0,0,width+1,height+1,radius*2,radius*2);
+    if(region && !SetWindowRgn(hwnd,region,TRUE)) DeleteObject(region);
+}
+#endif
+
 // Directory junctions on Windows are not necessarily reported as symlinks.
 bool linked(const fs::path& path) {
 #ifdef _WIN32
@@ -29,23 +39,55 @@ bool linked(const fs::path& path) {
 #endif
 }
 
-// Keep the lock for the lifetime of this short-lived installer process.
-void lockInstall(const fs::path& state) {
+// A failed attempt must release every lock before Retry in the same process.
+struct InstallLock {
 #ifdef _WIN32
-    auto handle=CreateMutexW(nullptr,FALSE,L"Local\\QLA-update");
-    require(handle && GetLastError()!=ERROR_ALREADY_EXISTS,"Another QLA update is in progress");
+    HANDLE handle=nullptr;
+    ~InstallLock(){if(handle) CloseHandle(handle);}
+#else
+    vector<int> descriptors;
+    ~InstallLock(){for(int fd:descriptors) close(fd);}
+#endif
+};
+
+std::shared_ptr<void> lockInstall(const fs::path& state) {
+    auto guard=std::make_shared<InstallLock>();
+#ifdef _WIN32
+    guard->handle=CreateMutexW(nullptr,FALSE,L"Local\\QLA-update");
+    require(guard->handle && GetLastError()!=ERROR_ALREADY_EXISTS,"Another QLA update is in progress");
     auto game=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\qla-game");
+    if(game) CloseHandle(game);
     require(!game && GetLastError()==ERROR_FILE_NOT_FOUND,"Close QLA before updating");
 #else
-    auto lock=[](const fs::path& file,bool create){
-        int fd=open(file.c_str(),O_RDWR|O_CLOEXEC|O_NOFOLLOW|(create?O_CREAT:0),0600);
-        if(!create && fd<0 && errno==ENOENT) return;
-        require(fd>=0 && flock(fd,LOCK_EX|LOCK_NB)==0,"Close QLA before updating");
+    auto lock=[&](const fs::path& file,int flags,const char* error){
+        int fd=open(file.c_str(),flags|O_CLOEXEC|O_NOFOLLOW);
+        if(fd<0 && errno==ENOENT && !(flags&O_DIRECTORY)) return;
+        if(fd>=0) guard->descriptors.push_back(fd);
+        require(fd>=0 && flock(fd,LOCK_EX|LOCK_NB)==0,error);
     };
-    int dirfd=open(state.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
-    require(dirfd>=0 && flock(dirfd,LOCK_EX|LOCK_NB)==0,"Another QLA update is in progress");
-    if(auto dir=getenv("XDG_RUNTIME_DIR")) lock(fs::path(dir)/"qla-game.lock",false);
-    lock(fs::temp_directory_path()/("qla-game-"+std::to_string(getuid())+".lock"),false);
+    lock(state,O_RDONLY|O_DIRECTORY,"Another QLA update is in progress");
+    if(auto dir=getenv("XDG_RUNTIME_DIR")) lock(fs::path(dir)/"qla-game.lock",O_RDWR,"Close QLA before updating");
+    lock(fs::temp_directory_path()/("qla-game-"+std::to_string(getuid())+".lock"),O_RDWR,"Close QLA before updating");
+#endif
+    return guard;
+}
+
+string installerId() {
+#ifdef _WIN32
+    return std::to_string(GetCurrentProcessId());
+#else
+    return std::to_string(getpid());
+#endif
+}
+
+void waitForInstaller(const string& id) {
+#ifdef _WIN32
+    // Windows keeps the previous image locked as long as its UI is alive.
+    HANDLE process=OpenProcess(SYNCHRONIZE,FALSE,std::stoul(id));
+    if(process) {
+        WaitForSingleObject(process,INFINITE);
+        CloseHandle(process);
+    }
 #endif
 }
 

@@ -17,10 +17,17 @@ add_subdirectory(../SDL3 SDL EXCLUDE_FROM_ALL)
 set(m "${deps}/miniz-3.0.2")
 add_library(launcher-core STATIC platform.cpp packs.cpp ui.cpp ../client/tweetnacl.c
     "${m}/miniz.c" "${m}/miniz_tinfl.c" "${m}/miniz_tdef.c" "${m}/miniz_zip.c")
+# Launcher builds can change independently of the game version.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    main.cpp ui.cpp launcher.h platform.cpp packs.cpp)
+string(TIMESTAMP launcher_build "%Y%m%d%H%M%S" UTC)
 add_executable(qla-launcher WIN32 main.cpp)
 target_link_libraries(qla-launcher PRIVATE launcher-core)
 add_executable(launcher-tests test.cpp)
 target_link_libraries(launcher-tests PRIVATE launcher-core)
+foreach(target qla-launcher launcher-tests)
+    target_compile_definitions(${target} PRIVATE QLA_LAUNCHER_BUILD="${launcher_build}")
+endforeach()
 target_include_directories(launcher-core PUBLIC "${deps}" "${m}" "${CMAKE_BINARY_DIR}")
 target_link_libraries(launcher-core PUBLIC SDL3::SDL3-static)
 target_compile_definitions(launcher-core PUBLIC NOMINMAX

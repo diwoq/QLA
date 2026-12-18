@@ -58,17 +58,28 @@ with tempfile.TemporaryDirectory() as tmp:
         build(str(serial), serial, [(target,archive,binary)],feed,key)
         (feed/"public.hex").write_text(key.public_key().public_bytes_raw().hex())
 
-    def run(expected, binary=exe):
+    def run(expected, binary=exe, mode=None):
         p = subprocess.run([binary, feed, root],capture_output=True, timeout=40)
         if expected is None:
             assert p.returncode==1, p
         else:
             assert not p.returncode and p.stdout.decode().split()==expected, p
+            if mode is not None:
+                assert p.stderr.decode().strip()==mode, p
         assert original.read_bytes()==b"untouched"
 
     assert not (manual/'.qla').exists()
     release(1)
-    run(["assets","dependencies","engine","launcher","renderers","vm"])
+    partial = base/"partial"
+    (partial/"baseq3").mkdir(parents=True)
+    (partial/"baseq3/pak00.pk3").write_bytes(b"untouched")
+    (partial/client).write_bytes(b"existing client")
+    partial_run = subprocess.run([exe, feed, partial],capture_output=True, timeout=40)
+    assert not partial_run.returncode, partial_run
+    assert partial_run.stdout.decode().split()==["assets","dependencies","engine","launcher","renderers","vm"]
+    assert partial_run.stderr.decode().strip()=="install", partial_run
+    assert (partial/"baseq3/pak00.pk3").read_bytes()==b"untouched"
+    run(["assets","dependencies","engine","launcher","renderers","vm"], mode="install")
     label = target.replace("x86_64", "x64")
     manual_files = read_archive(feed/("qla-"+label+(".zip" if windows else ".tar.gz")))
     assert binary_name not in manual_files and "launcher.json" not in manual_files
@@ -102,6 +113,8 @@ with tempfile.TemporaryDirectory() as tmp:
     run([])
     (root/"launcher.json").unlink()
     run([])
+    (root/pak).write_bytes(b"older install")
+    run(["assets"], mode="update")
     files[pak] = pack({"qla_default.cfg": b"changed"})
     prefs = root/"launcher.json"
     prefs.write_text(json.dumps(dict(json.loads(prefs.read_text()), auto=True, vulkan=True)))
@@ -116,14 +129,14 @@ with tempfile.TemporaryDirectory() as tmp:
         run([part])
         run([])
     (root/client).unlink()
-    run(["engine"])
+    run(["engine"], mode="install")
     files[client] = b"changed"
     release(3)
     (feed/("engine-"+label+".zip")).write_bytes(b"corrupt")
     run(None)
     assert (root/client).read_bytes()!=b"changed"
     release(3)
-    run(["engine"])
+    run(["engine"], mode="update")
     release(2)
     run(None)
     (feed/"manifest.json.sig").write_bytes(bytes(64))
@@ -132,7 +145,7 @@ with tempfile.TemporaryDirectory() as tmp:
     update = base/"next"
     update.write_bytes(exe.read_bytes()+b"version 2")
     release(4, update)
-    run(["launcher"], installed)
+    run(["launcher"], installed, mode="update")
     for _ in range(250):
         if (root/"resumed.json").exists() and not list(root.glob(".qla-stage-*")):
             break

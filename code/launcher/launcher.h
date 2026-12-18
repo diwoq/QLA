@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <memory>
 #include <functional>
 #include <string>
 #include <vector>
@@ -58,6 +59,7 @@ struct PackPlan {
     size_t bytes=0;
     int installed=0, conflicts=0, invalid=0;
 };
+bool hasStockPacks(const fs::path& root);
 PackPlan findPacks(const fs::path& root,const fs::path& selected={});
 void copyPacks(const PackPlan& plan,Progress progress);
 string clientVersion(const fs::path&);
@@ -77,7 +79,7 @@ struct Status {
     bool error=false, update=false;
     string installed="-",available="-";
     size_t bytes=0;
-    bool offline=false;
+    bool offline=false, fresh=false;
     static Status unavailable(bool playable) {
         Status s{"Update server unavailable",playable?"Ready to play":"Client not installed",true};
         s.offline=true;
@@ -93,5 +95,7 @@ inline bool hasClient(const fs::path& dir) {
         safeClient(dir/("qla-vulkan"+suffix)));
 }
 bool setupDialog(Options&);
+enum class ImportResult { Done, Skipped, Closed };
+ImportResult importOffer(const fs::path& root,const fs::path& selected={},bool manual=false);
 bool transfer(const std::function<void(Progress)>&, size_t,const Status&,Options&);
 void notify(const string&);

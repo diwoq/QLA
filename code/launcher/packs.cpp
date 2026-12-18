@@ -69,7 +69,9 @@ bool matches(const fs::path& file,int index) {
         hex+=digits[byte>>4];
         hex+=digits[byte&15];
     }
-    return hex==stock[index].hash;
+    // Both pak0 variants pass ZIP CRC validation and have engine checksum 1566731103.
+    constexpr char alternatePak0[]="7ce8b3910620cd50a09e4f1100f426e8c6180f68895d589f80e6bd95af54bcae";
+    return hex==stock[index].hash || (index==0 && hex==alternatePak0);
 }
 
 void checkDestination(const fs::path& dir) {
@@ -77,6 +79,17 @@ void checkDestination(const fs::path& dir) {
         (fs::is_directory(dir) && fs::canonical(dir).parent_path()==fs::canonical(dir.parent_path()))),
         "Unsafe q3a folder");
 }
+}
+
+// UI hint only. Do not hash 500 MB on every launch; the importer still
+// verifies each archive before use.
+bool hasStockPacks(const fs::path& root) {
+    std::error_code ec;
+    for(int i=0;i<9;++i) {
+        auto file=root/"q3a"/filename(i);
+        if(!fs::is_regular_file(file,ec) || fs::file_size(file,ec)!=stock[i].size) return false;
+    }
+    return true;
 }
 
 PackPlan findPacks(const fs::path& root,const fs::path& selected) {

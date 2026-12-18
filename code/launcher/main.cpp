@@ -77,7 +77,22 @@ struct Plan {
     Json items=Json::object();
     size_t size=0;
     string description;
+    bool missing=false;
 };
+
+string updateSummary(const Json& items) {
+    // A standalone launcher is usually already current on first install.
+    if(items.size()-items.count("launcher")==componentFiles.size()-1) return "Full";
+    string summary;
+    for(auto [id,label]:{std::pair{"engine","Engine"}, {"renderers","Renderers"},
+                         {"dependencies","SDL3"}, {"vm","VM"}, {"assets","Resources"},
+                         {"launcher","Launcher"}}) {
+        if(!items.contains(id)) continue;
+        if(!summary.empty()) summary+=" + ";
+        summary+=label;
+    }
+    return summary;
+}
 
 Plan selectFiles(const Json& manifest,const fs::path& root,const Json& local) {
     require(!linked(root/"baseq3"),"Unexpected baseq3 link");
@@ -89,6 +104,7 @@ Plan selectFiles(const Json& manifest,const fs::path& root,const Json& local) {
         require(size.is_number_unsigned() && size>0 && size<=fileLimit,"Unsupported release file size");
     };
     Plan plan;
+    bool absent=false;
     for(auto& [id,allow]:componentFiles) {
         auto& item=components.at(id);
         checkSize(item);
@@ -100,20 +116,18 @@ Plan selectFiles(const Json& manifest,const fs::path& root,const Json& local) {
             checkSize(meta);
             auto file=root/name;
             require(!linked(file),"Unexpected link: "+name);
-            if(!fs::exists(file)) {changed=true; continue;}
+            if(!fs::exists(file)) {changed=true; absent=true; continue;}
             if(fs::file_size(file)==meta.at("size") && matches(readFile(file),meta)) continue;
-            require(local.contains("files") && local.at("files").contains(name),
-                "Existing file outside QLA inventory: "+name);
+            // The file is in the folder, so a different checksum is an update.
             changed=true;
         }
         if(changed) {
             plan.items[id]=item;
             plan.size+=item.at("size").get<size_t>();
-            if(!plan.description.empty()) plan.description+=" + ";
-            plan.description+=id=="assets"?"pak01.pk3":id=="vm"?"iobin.pk3":id=="engine"?"Engine":
-                id=="dependencies"?"SDL3":id=="renderers"?"Renderers":"Launcher";
         }
     }
+    plan.description=updateSummary(plan.items);
+    plan.missing=absent;
     return plan;
 }
 
@@ -125,6 +139,8 @@ struct Zip {
 using Fetch=std::function<string(string,size_t,Progress)>;
 // The new process must acknowledge startup before we discard any backups.
 // Only the installer can commit. A late child cannot start a second game.
+string installerId();
+void waitForInstaller(const string&);
 void restartLauncher(const fs::path& root,const fs::path& stage,const vector<string>& args) {
     // Avoid invoking the OS loader on an obviously wrong-platform payload.
     auto image=readFile(root/launcher);
@@ -133,7 +149,7 @@ void restartLauncher(const fs::path& root,const fs::path& stage,const vector<str
 #else
     require(image.size()>=64 && image.compare(0,4,"\177ELF")==0,"Invalid launcher image");
 #endif
-    vector<string> command{"--resume-update",stage.filename().string()};
+    vector<string> command{"--probe-update",stage.filename().string(),installerId()};
     command.insert(command.end(),args.begin(),args.end());
     require(fs::create_directory(stage/"waiting"),"Cannot prepare launcher handoff");
     launch(root/launcher,command);
@@ -147,7 +163,8 @@ void restartLauncher(const fs::path& root,const fs::path& stage,const vector<str
     throw std::runtime_error("Updated launcher did not start");
 }
 
-bool resumeUpdate(const fs::path& root,const string& name) {
+bool resumeUpdate(const fs::path& root,const string& name,const string& parent={}) {
+    if(!parent.empty() && !std::regex_match(parent,std::regex("[0-9]{1,10}"))) return false;
     if(!std::regex_match(name,std::regex("\\.qla-stage-[0-9]+"))) return false;
     auto stage=root/name;
     if(!fs::is_directory(stage/"waiting") || fs::canonical(stage)!=stage ||
@@ -155,6 +172,7 @@ bool resumeUpdate(const fs::path& root,const string& name) {
     fs::rename(stage/"waiting",stage/"ready");
     for(int i=0;i<750;i++) {
         if(fs::is_directory(stage/"committed")) {
+            if(!parent.empty()) waitForInstaller(parent);
             // Windows can rename a running image but keeps it locked until exit.
             // Never recursively delete a path supplied on the command line.
             std::error_code ec;
@@ -175,13 +193,13 @@ bool resumeUpdate(const fs::path& root,const string& name) {
     return false;
 }
 
-void lockInstall(const fs::path&);
+std::shared_ptr<void> lockInstall(const fs::path&);
 bool install(const Json& manifest,const Plan& plan,const fs::path& root,
              const fs::path& self,const Fetch& fetch,Progress report,
              const vector<string>& restartArgs={}) {
     require(!linked(root/configName) && !linked(root/"baseq3"),"Unexpected link");
 #ifndef QLA_TEST
-    lockInstall(root);
+    auto guard=lockInstall(root);
 #endif
     auto stage=root/(".qla-stage-"+std::to_string(SDL_GetPerformanceCounter()));
     require(fs::create_directory(stage),"Cannot create staging directory");
@@ -292,6 +310,16 @@ void saveSettings(const Options& opts) {
     writeConfig(opts.root,saved);
 }
 
+bool q3aSkipped(const fs::path& root) {
+    return readConfig(root).value("q3aSkip",false);
+}
+
+void markQ3aSkipped(const fs::path& root) {
+    auto saved=readConfig(root);
+    saved["q3aSkip"]=true;
+    writeConfig(root,saved);
+}
+
 void saveOptions(const Options& opts) {
     saveSettings(opts);
     if(opts.desktop) try {shortcut(opts.root);} catch(const std::exception& e){notify(e.what());}
@@ -316,10 +344,76 @@ void attachLauncher(const Options& opts,const fs::path& self) {
     saveOptions(opts);
 }
 
+// Read the marker as data. Never execute another binary to query its version.
+constexpr char buildMarker[]="QLA-BUILD[" QLA_LAUNCHER_BUILD "]";
+string launcherBuild(const string& image) {
+    size_t pos=0;
+    while((pos=image.find("QLA-BUILD[",pos))!=string::npos) {
+        pos+=10;
+        if(image.size()>pos+14 && image[pos+14]==']' &&
+           image.find_first_not_of("0123456789",pos)==pos+14) return image.substr(pos,14);
+    }
+    return {};
+}
+
+bool confirmUpgrade(const fs::path&,const string&,const string&);
+
+bool forwardLauncher(const fs::path& root,const fs::path& self,const vector<string>& args,
+                     const std::function<bool(const fs::path&,const string&,const string&)>& confirm,
+                     const std::function<void(const fs::path&,const vector<string>&)>& start) {
+    auto dest=root/launcher;
+    if(root.empty() || !safeClient(dest) || fs::equivalent(self,dest)) return false;
+    auto current=readFile(dest), incoming=readFile(self);
+    if(current==incoming) {
+        start(dest,args);
+        return true;
+    }
+    require(!linked(root/"baseq3") && fs::is_regular_file(root/"baseq3/pak00.pk3"),"Invalid game folder");
+    auto installed=launcherBuild(current);
+    string build(buildMarker+10,14);
+    require(incoming.find(buildMarker)!=string::npos,"Cannot verify launcher build");
+    if(!installed.empty() && installed>=build) {
+        notify("The installed launcher is already up to date.");
+        return true;
+    }
+    if(!confirm(dest,installed,build)) return true;
+
+    auto guard=lockInstall(root);
+    auto stage=root/(".qla-upgrade-"+std::to_string(SDL_GetPerformanceCounter()));
+    require(fs::create_directory(stage),"Cannot prepare launcher update");
+    auto backup=stage/"previous";
+    auto temp=stage/launcher;
+    std::error_code ec;
+    try {
+        require(fs::copy_file(self,temp) && sha(readFile(temp))==sha(incoming),"Launcher copy failed");
+        require(safeClient(dest) && readFile(dest)==current,"Installed launcher changed. Please retry.");
+        fs::rename(dest,backup);
+        try {
+            fs::rename(temp,dest);
+            require(readFile(dest)==incoming,"Launcher verification failed");
+            guard.reset();
+            start(dest,args);
+        } catch(...) {
+            if(fs::exists(dest) && !fs::exists(temp)) fs::rename(dest,temp);
+            fs::rename(backup,dest);
+            throw;
+        }
+        fs::remove(backup,ec);
+    } catch(...) {
+        fs::remove(temp,ec);
+        fs::remove(stage,ec);
+        throw;
+    }
+    fs::remove(stage,ec);
+    return true;
+}
+
 #ifndef QLA_TEST
 int main(int argc,char** argv) {
+    bool probe=argc>=4 && string(argv[1])=="--probe-update";
     try {
         auto dir=fs::canonical(fs::u8path(SDL_GetBasePath()));
+        if(probe) return hasClient(dir) && resumeUpdate(dir,argv[2],argv[3])?0:1;
         // Archive viewers may use an unrelated working directory or a relative argv[0].
         auto self=fs::canonical(dir/fs::u8path(argv[0]).filename());
         Options opts;
@@ -339,14 +433,7 @@ int main(int argc,char** argv) {
         if(opts.root.empty() && !resumed) opts.root=preferredRoot(dir,steamPaths());
         vector<string> original(argv+1,argv+argc);
         auto forward=[&]{
-            if(opts.root.empty() || (!hasClient(opts.root) &&
-                !fs::is_regular_file(opts.root/configName))) return false;
-            auto dest=opts.root/launcher;
-            if(!fs::is_regular_file(dest) || linked(dest) || fs::equivalent(self,dest)) return false;
-            // A different executable in a discovered folder must not take over.
-            if(fs::file_size(dest)!=fs::file_size(self) || sha(readFile(dest))!=sha(readFile(self))) return false;
-            launch(dest,original);
-            return true;
+            return forwardLauncher(opts.root,self,original,confirmUpgrade,launch);
         };
         if(!resumed && forward()) return 0;
         bool configured=!opts.root.empty() && fs::is_regular_file(opts.root/launcher) &&
@@ -398,15 +485,16 @@ int main(int argc,char** argv) {
             } catch(const std::exception&) {} // Keep the executable version for offline play.
         }
         Status status;
-        auto ready=[&](const string& version) {
-            Status done{"Update installed","Ready to play",false,false,version,version};
+        auto ready=[&](const string& version,bool first) {
+            Status done{first?"Installed":"Update installed","Ready to play",false,false,version,version};
             if(home([&]{return done;},true,opts)==Action::Play) play();
         };
         if(resumed) {
             if(!existing || !resumeUpdate(dir,argv[2])) return 1;
-            ready(installed);
+            ready(installed,false);
             return 0;
         }
+        bool installedFresh=false;
         for(;;) {
             status=Status{};
             auto job=std::async(std::launch::async,[&]()->Status{
@@ -423,11 +511,18 @@ int main(int argc,char** argv) {
                     // A standalone launcher installed next to an older client owns only itself.
                     if(configured && !local.contains("files")) local["files"][launcher]=Json::object();
                     plan=selectFiles(manifest,opts.root,local);
-                    if(plan.size) return {existing?"Update available":"Ready to install",
-                        SDL_utf8strlen(plan.description.c_str())>21?std::to_string(plan.items.size())+" components":plan.description,false,true,installed,"-",plan.size};
+                    if(plan.size) {
+                        // Absent files are a first install. Files that are already
+                        // in the folder, with a different checksum, are an update.
+                        Status s{plan.missing?"Ready to install":"Update available",
+                            plan.description,
+                            false,true,installed,"-",plan.size};
+                        s.fresh=plan.missing;
+                        return s;
+                    }
                     return {"Up to date","Server online"};
-                } catch(...) {
-                    return {"Update check failed",existing?"Ready to play":"Check local files",true};
+                } catch(const std::exception& error) {
+                    return {"Update check failed",error.what(),true};
                 }
             });
             auto action=home([&]{
@@ -454,12 +549,13 @@ int main(int argc,char** argv) {
             if(action==Action::Quit) return 0;
             if(action==Action::Play) {play();return 0;}
             if(action!=Action::Update) continue;
+            installedFresh=status.fresh;
             string path=base+"download/v"+manifest["version"].get<string>()+"/";
-            bool restarted=false;
+            string failure;
             bool complete=false;
             try {
                 complete=transfer([&](Progress progress){
-                    restarted=install(manifest,plan,opts.root,self,[&](string name,size_t size,Progress p){
+                    install(manifest,plan,opts.root,self,[&](string name,size_t size,Progress p){
                         if(offline) {
                             auto bytes=readFile(dir/name,size);
                             p(bytes.size());
@@ -471,20 +567,31 @@ int main(int argc,char** argv) {
             } catch(const CloseLauncher&) {
                 return 0;
             } catch(const std::exception& e) {
-                notify(e.what());
+                failure=e.what();
             }
-            if(restarted) return 0;
-            if(complete) break;
-            auto retry=home([&]{return Status{"Update interrupted","Retry",true,false,
+            if(complete) {
+                if(installedFresh && !q3aSkipped(opts.root)) {
+                    try {
+                        auto result=importOffer(opts.root);
+                        if(result==ImportResult::Closed) return 0;
+                        if(result==ImportResult::Skipped) markQ3aSkipped(opts.root);
+                    } catch(const std::exception& e) { notify(e.what()); }
+                }
+                break;
+            }
+            auto retry=home([&]{return Status{failure.empty()?"Update cancelled":installedFresh?"Installation failed":"Update failed",
+                failure.empty()?"No files were changed":failure,true,false,
                 installed,status.available};},existing,opts);
             if(retry==Action::Play) play();
             if(retry!=Action::Retry) return 0;
         }
         if(!configured) saveOptions(opts);
-        ready(status.available);
+        ready(status.available,installedFresh);
         return 0;
     } catch(const std::exception& e) {
-        notify(e.what());
+        if(!probe) {
+            try {notify(e.what());} catch(...) {SDL_Log("Launcher: %s",e.what());}
+        }
         return 1;
     }
 }
