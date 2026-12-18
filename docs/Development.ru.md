@@ -25,7 +25,7 @@ Build-QLA-Release.cmd
 
 Все четыре модуля, включая `ui` и `qagame`, находятся в `baseq3/iobin.pk3`. Ресурсы и настройки по умолчанию находятся в `baseq3/pak01.pk3`.
 
-При адаптации [клиента Quake III Arena](../CGAME-Q3A.md) для сравнения поведения используются OSP2-BE, BaseQ3A, Q3A51 и Ratmod.
+При адаптации клиента Quake III Arena для сравнения поведения используются OSP2-BE, BaseQ3A, Q3A51 и Ratmod.
 
 Команда `qla.exe --version` показывает [версию QLA](../code/qcommon/qla_version.h) и [ревизию Quake Zero](../code/qcommon/upstream_version.h). См. [историю слияний](agents/UPSTREAM-LOG.md).
 

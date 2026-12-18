@@ -25,7 +25,7 @@ QLA builds two native client modules from shared sources. The server protocol se
 
 The four modules (including `ui` and `qagame`) ship in `baseq3/iobin.pk3`. QLA assets and defaults ship in `baseq3/pak01.pk3`.
 
-OSP2-BE, BaseQ3A, Q3A51 and Ratmod serve as references for [Quake III Arena client behavior](../CGAME-Q3A.md) (in Russian).
+OSP2-BE, BaseQ3A, Q3A51 and Ratmod serve as references for Quake III Arena client behavior.
 
 Run `qla.exe --version` to check the [QLA version](../code/qcommon/qla_version.h) and [Quake Zero revision](../code/qcommon/upstream_version.h). See the [merge history](agents/UPSTREAM-LOG.md).
 
