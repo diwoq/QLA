@@ -1,6 +1,6 @@
 # QLA · Documentation
 
-[Overview](../README.md)　·　[Download](https://github.com/diwoq/QLA/releases)　·　**Documentation**　·　[Development](Development.md)
+[Overview](../README.md)　·　[Download](https://github.com/diwoq/Quake-Live-Arena/releases)　·　**Documentation**　·　[Development](Development.md)
 
 **English** / [Русский](Documentation.ru.md)
 
@@ -12,7 +12,7 @@ QLA requires legally acquired copies of Quake Live and Quake III Arena. Original
 
 ## Installation
 
-1. Extract the [QLA ZIP](https://github.com/diwoq/QLA/releases) into your **Quake Live** folder.
+1. Extract the [QLA ZIP](https://github.com/diwoq/Quake-Live-Arena/releases) into your **Quake Live** folder.
 2. Copy `pak0.pk3` through `pak8.pk3` from `Quake III Arena/baseq3/` to `Quake Live/q3a/`.
 3. Run `qla.exe` and play!
 

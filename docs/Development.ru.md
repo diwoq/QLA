@@ -1,6 +1,6 @@
 # QLA · Разработка
 
-[Обзор](../README.ru.md)　·　[Скачать](https://github.com/diwoq/QLA/releases)　·　[Документация](Documentation.ru.md)　·　**Разработка**
+[Обзор](../README.ru.md)　·　[Скачать](https://github.com/diwoq/Quake-Live-Arena/releases)　·　[Документация](Documentation.ru.md)　·　**Разработка**
 
 [English](Development.md) / **Русский**
 

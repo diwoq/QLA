@@ -91,7 +91,7 @@ def prepare(source, out, version, serial, repo, previous=None):
                 f'<img src="{artwork}/{image}" width="{width}" alt="{label}"></a>')
 
     notes = ['<p align="center">',
-             button("launcher.svg", "Download QLA Launcher · Windows x64 ZIP", "qla-launcher-win64.zip", 374),
+             button("launcher.svg", "Download Quake Live Arena Launcher · Windows x64 ZIP", "qla-launcher-win64.zip", 374),
              '<br>Automatic installation and updates for Windows x64.',
              '</p>', '', '## Manual downloads', '', '<table>']
     for system, title, ext in [("windows","Windows","zip"), ("linux","Linux","tar.gz"), ("macos","macOS","zip")]:

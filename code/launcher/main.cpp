@@ -15,7 +15,7 @@ void randombytes(unsigned char*,unsigned long long){std::abort();}
 }
 using Json=nlohmann::json;
 const string target=systemName+"-"+arch;
-const string base="/diwoq/QLA/releases/";
+const string base="/diwoq/Quake-Live-Arena/releases/";
 const string assets="baseq3/pak01.pk3";
 const string modules="baseq3/iobin.pk3";
 const string configName="launcher.json";
