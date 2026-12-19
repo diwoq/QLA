@@ -4766,6 +4766,68 @@ qboolean FS_ExtractGamecode(const char* module, char* outOSPath) {
 	return qfalse;
 }
 
+// Keep all settings from one profile. Use the main config's modification time,
+// with the Steam ID as a stable tie breaker on filesystems with coarse timestamps.
+static void FS_ImportClientConfig(void) {
+	static const char* const names[] = { "qzconfig.cfg", REPCONFIG_CFG, "autoexec.cfg" };
+	char profile[MAX_OSPATH] = "", dir[MAX_OSPATH], path[MAX_OSPATH];
+	char** dirs;
+	int count, i;
+	time_t newest = 0;
+
+	if (Com_sprintf(dir, sizeof(dir), "%s/%s", fs_homepath->string, fs_gamedir) >= sizeof(dir) ||
+	    !FS_ImportPathAllowed(dir)) {
+		return;
+	}
+	if (FS_FileExists(names[0])) {
+		if (!FS_ImportFile(FS_BuildOSPath(fs_homepath->string, fs_gamedir, names[0]),
+		                   FS_BuildOSPath(fs_homepath->string, fs_gamedir, QLACONFIG_CFG))) {
+			Com_Printf("WARNING: Could not import qzconfig.cfg into " QLACONFIG_CFG ".\n");
+		}
+		return;
+	}
+	if (Q_stricmp(fs_gamedir, BASEGAME_DIR)) {
+		return;
+	}
+
+	dirs = Sys_ListFiles(fs_basepath->string, "/", NULL, &count, qfalse);
+	if (!dirs) {
+		return;
+	}
+	for (i = 0; i < count; i++) {
+		struct stat st;
+		const char* id = dirs[i];
+		if (strlen(id) != 17 || strspn(id, "0123456789") != 17 ||
+		    Com_sprintf(dir, sizeof(dir), "%s/%s", fs_basepath->string, id) >= sizeof(dir) ||
+		    !FS_ImportPathAllowed(dir) ||
+		    Com_sprintf(path, sizeof(path), "%s/" BASEGAME_DIR, dir) >= sizeof(path) ||
+		    !FS_ImportPathAllowed(path) ||
+		    Com_sprintf(dir, sizeof(dir), "%s/%s", path, names[0]) >= sizeof(dir) ||
+		    !FS_ImportPathAllowed(dir) || stat(dir, &st) || (st.st_mode & S_IFMT) != S_IFREG || st.st_size <= 0) {
+			continue;
+		}
+		if (!*profile || st.st_mtime > newest || (st.st_mtime == newest && strcmp(path, profile) < 0)) {
+			Q_strncpyz(profile, path, sizeof(profile));
+			newest = st.st_mtime;
+		}
+	}
+	Sys_FreeFileList(dirs);
+	if (!*profile || FS_CreatePath(FS_BuildOSPath(fs_homepath->string, fs_gamedir, QLACONFIG_CFG))) {
+		return;
+	}
+	for (i = 0; i < ARRAY_LEN(names); i++) {
+		const char* target = i ? names[i] : QLACONFIG_CFG;
+		if (Com_sprintf(path, sizeof(path), "%s/%s", profile, names[i]) >= sizeof(path) ||
+		    !FS_ImportPathAllowed(path) || !FS_FileInPathExists(path) ||
+		    !FS_ImportFile(path, FS_BuildOSPath(fs_homepath->string, fs_gamedir, target))) {
+			if (!i) {
+				Com_Printf("WARNING: Could not import Steam profile config.\n");
+				return;
+			}
+		}
+	}
+}
+
 void FS_InitFilesystem(void) {
 	Com_StartupVariable("fs_basepath");
 	Com_StartupVariable("fs_homepath");
@@ -4824,13 +4886,8 @@ void FS_InitFilesystem(void) {
 		Com_Error(ERR_FATAL, "Couldn't load default.cfg");
 	}
 
-	if (!com_demoWindowParent && !Cvar_VariableIntegerValue("dedicated") &&
-	    !FS_FileExists(QLACONFIG_CFG) && FS_FileExists("qzconfig.cfg")) {
-		const char* from = FS_BuildOSPath(fs_homepath->string, fs_gamedir, "qzconfig.cfg");
-		const char* to = FS_BuildOSPath(fs_homepath->string, fs_gamedir, QLACONFIG_CFG);
-		if (!FS_ImportFile(from, to)) {
-			Com_Printf("WARNING: Could not import qzconfig.cfg into " QLACONFIG_CFG ".\n");
-		}
+	if (!com_demoWindowParent && !Cvar_VariableIntegerValue("dedicated") && !FS_FileExists(QLACONFIG_CFG)) {
+		FS_ImportClientConfig();
 	}
 
 	Q_strncpyz(lastValidBase, fs_basepath->string, sizeof(lastValidBase));
